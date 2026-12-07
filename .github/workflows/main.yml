@@ -236,7 +236,8 @@ jobs:
                     @Override public void onReadyForSpeech(Bundle b) {}
                     @Override public void onBeginningOfSpeech() {}
                     @Override public void onRmsChanged(float r) {}
-                    @Override public void onBufferReceived(byte b) {}
+                    @Override public void onBufferReceived(byte[] b) {}
+
                     @Override public void onEndOfSpeech() {}
                     @Override public void onError(int e) { status.setText("Mic Error: " + e); }
                     @Override public void onResults(Bundle r) {
