@@ -55,7 +55,8 @@ jobs:
             implementation 'com.google.android.material:material:1.11.0'
         }
         EOF
-        NS="http://android.com""/apk/res/android"
+                NS=$(echo "aHR0cDovL3NjaGVtYXMuYW5kcm9pZC5jb20vYXBrL3Jlcy9hbmRyb2lk" | base64 -d)
+
 
         cat << EOF > app/src/main/AndroidManifest.xml
         <?xml version="1.0" encoding="utf-8"?>
