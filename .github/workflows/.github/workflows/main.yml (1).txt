@@ -1,0 +1,1318 @@
+name: Build Offline Ludo Bot APK v3
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Accept Android SDK Licenses
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/sdkmanager" --licenses > /dev/null 2>&1 || true
+
+      - name: Generate Complete Android Project
+        run: |
+          mkdir -p app/src/main/java/com/offline/ludobot
+          mkdir -p app/src/main/res/xml
+          mkdir -p app/src/main/res/drawable
+
+          cat << 'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "LudoTacticalBot"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          android.useAndroidX=true
+          android.enableJetifier=false
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          EOF
+
+          cat << 'EOF' > build.gradle
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+              id 'org.jetbrains.kotlin.android' version '1.9.24' apply false
+          }
+          EOF
+
+          cat << 'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+
+          android {
+              namespace 'com.offline.ludobot'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "com.offline.ludobot"
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 3
+                  versionName "3.0"
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = '17'
+              }
+          }
+
+          dependencies {
+              implementation 'androidx.core:core-ktx:1.13.1'
+              implementation 'androidx.appcompat:appcompat:1.7.0'
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_bot.xml
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="48dp"
+              android:height="48dp"
+              android:viewportWidth="24"
+              android:viewportHeight="24">
+              <path
+                  android:fillColor="#00E676"
+                  android:pathData="M12,2A10,10 0 1,0 22,12A10,10 0 0,0 12,2M10,16.5L6,12.5L7.41,11.09L10,13.67L16.59,7.09L18,8.5L10,16.5Z" />
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/xml/accessibility_service_config.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeAllMask"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+              android:canPerformGestures="true"
+              android:canRetrieveWindowContent="true"
+              android:notificationTimeout="100" />
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@drawable/ic_bot"
+                  android:label="Ludo Tactical Bot"
+                  android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name=".BotOverlayService"
+                      android:exported="false"
+                      android:foregroundServiceType="mediaProjection" />
+
+                  <service
+                      android:name=".LudoAccessibilityService"
+                      android:exported="true"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/accessibility_service_config" />
+                  </service>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/offline/ludobot/BotConfig.kt
+          package com.offline.ludobot
+
+          object BotConfig {
+              @Volatile var isRunning: Boolean = false
+              @Volatile var gamesPlayed: Int = 0
+              @Volatile var maxGames: Int = 10
+
+              @Volatile var diceXRatio: Float = 0.33f
+              @Volatile var diceYRatio: Float = 0.81f
+              @Volatile var playAgainXRatio: Float = 0.70f
+              @Volatile var playAgainYRatio: Float = 0.614f
+              @Volatile var boardTopRatio: Float = 0.31f
+              @Volatile var autoDetectBoard: Boolean = true
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/offline/ludobot/LudoAccessibilityService.kt
+          package com.offline.ludobot
+
+          import android.accessibilityservice.AccessibilityService
+          import android.accessibilityservice.GestureDescription
+          import android.graphics.Path
+          import android.graphics.Rect
+          import android.view.accessibility.AccessibilityEvent
+          import android.view.accessibility.AccessibilityNodeInfo
+          import kotlin.random.Random
+
+          class LudoAccessibilityService : AccessibilityService() {
+
+              companion object {
+                  @Volatile
+                  var instance: LudoAccessibilityService? = null
+              }
+
+              override fun onServiceConnected() {
+                  super.onServiceConnected()
+                  instance = this
+              }
+
+              override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+
+              override fun onInterrupt() {}
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  instance = null
+              }
+
+              fun humanTap(x: Float, y: Float) {
+                  val jitterX = (x + Random.nextInt(-4, 5)).coerceAtLeast(1f)
+                  val jitterY = (y + Random.nextInt(-4, 5)).coerceAtLeast(1f)
+                  val duration = Random.nextLong(55L, 95L)
+
+                  val path = Path().apply {
+                      moveTo(jitterX, jitterY)
+                  }
+                  val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
+                  val gesture = GestureDescription.Builder().addStroke(stroke).build()
+                  dispatchGesture(gesture, null, null)
+              }
+
+              fun findAndClickPlayAgainText(): Boolean {
+                  val root = rootInActiveWindow ?: return false
+                  val keywords = listOf("play again", "rematch", "new game", "next match")
+                  return searchAndTap(root, keywords)
+              }
+
+              private fun searchAndTap(node: AccessibilityNodeInfo?, keywords: List<String>): Boolean {
+                  if (node == null) return false
+                  val text = (node.text?.toString() ?: "").lowercase()
+                  val desc = (node.contentDescription?.toString() ?: "").lowercase()
+
+                  for (kw in keywords) {
+                      if (text.contains(kw) || desc.contains(kw)) {
+                          if (node.isClickable) {
+                              node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                              return true
+                          } else {
+                              val rect = Rect()
+                              node.getBoundsInScreen(rect)
+                              if (rect.width() > 0 && rect.height() > 0) {
+                                  humanTap(rect.exactCenterX(), rect.exactCenterY())
+                                  return true
+                              }
+                          }
+                      }
+                  }
+
+                  for (i in 0 until node.childCount) {
+                      if (searchAndTap(node.getChild(i), keywords)) return true
+                  }
+                  return false
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/offline/ludobot/StrategyEngine.kt
+          package com.offline.ludobot
+
+          import android.graphics.Bitmap
+          import android.graphics.Color
+
+          data class BoardBounds(val left: Float, val top: Float, val size: Float)
+          data class MoveTarget(val x: Float, val y: Float, val score: Double, val reason: String)
+
+          object StrategyEngine {
+
+              const val COLOR_NONE = -1
+              const val COLOR_RED = 0
+              const val COLOR_GREEN = 1
+              const val COLOR_YELLOW = 2
+              const val COLOR_BLUE = 3
+
+              private const val PLAYER_START_INDEX = 39
+
+              private val mainTrack = arrayOf(
+                  6 to 1, 6 to 2, 6 to 3, 6 to 4, 6 to 5,
+                  5 to 6, 4 to 6, 3 to 6, 2 to 6, 1 to 6, 0 to 6,
+                  0 to 7, 0 to 8,
+                  1 to 8, 2 to 8, 3 to 8, 4 to 8, 5 to 8,
+                  6 to 9, 6 to 10, 6 to 11, 6 to 12, 6 to 13, 6 to 14,
+                  7 to 14, 8 to 14,
+                  8 to 13, 8 to 12, 8 to 11, 8 to 10, 8 to 9,
+                  9 to 8, 10 to 8, 11 to 8, 12 to 8, 13 to 8, 14 to 8,
+                  14 to 7, 14 to 6,
+                  13 to 6, 12 to 6, 11 to 6, 10 to 6, 9 to 6,
+                  8 to 5, 8 to 4, 8 to 3, 8 to 2, 8 to 1, 8 to 0,
+                  7 to 0, 6 to 0
+              )
+
+              private val coloredStartTiles = setOf(0, 13, 26, 39)
+              private val safeIndices = setOf(0, 8, 13, 21, 26, 34, 39, 47)
+
+              private val bottomLeftYardSlots = listOf(
+                  10.95f to 1.95f,
+                  10.95f to 4.05f,
+                  13.05f to 1.95f,
+                  13.05f to 4.05f
+              )
+
+              private val bottomLeftHomeStretch = listOf(
+                  13 to 7, 12 to 7, 11 to 7, 10 to 7, 9 to 7
+              )
+
+              fun colorCode(color: Int): String = when (color) {
+                  COLOR_RED -> "RED"
+                  COLOR_GREEN -> "GRN"
+                  COLOR_YELLOW -> "YEL"
+                  COLOR_BLUE -> "BLU"
+                  else -> "---"
+              }
+
+              private fun classifyPixelColor(pixel: Int): Int {
+                  val hsv = FloatArray(3)
+                  Color.colorToHSV(pixel, hsv)
+                  val h = hsv[0]
+                  val s = hsv[1]
+                  val v = hsv[2]
+
+                  if (s < 0.28f || v < 0.24f) return COLOR_NONE
+
+                  return when {
+                      h <= 18f || h >= 338f -> COLOR_RED
+                      h in 30f..68f -> COLOR_YELLOW
+                      h in 85f..162f -> COLOR_GREEN
+                      h in 182f..255f -> COLOR_BLUE
+                      else -> COLOR_NONE
+                  }
+              }
+
+              private fun sampleRegionColor(bmp: Bitmap, cx: Int, cy: Int, radius: Int): Int {
+                  val counts = IntArray(4)
+                  val w = bmp.width
+                  val h = bmp.height
+                  for (dy in -radius..radius step 2) {
+                      for (dx in -radius..radius step 2) {
+                          val px = (cx + dx).coerceIn(0, w - 1)
+                          val py = (cy + dy).coerceIn(0, h - 1)
+                          val c = classifyPixelColor(bmp.getPixel(px, py))
+                          if (c != COLOR_NONE) counts[c]++
+                      }
+                  }
+                  var bestColor = COLOR_NONE
+                  var bestCount = 3
+                  for (i in 0..3) {
+                      if (counts[i] > bestCount) {
+                          bestCount = counts[i]
+                          bestColor = i
+                      }
+                  }
+                  return bestColor
+              }
+
+              private fun hasTokenContrast(bmp: Bitmap, cx: Int, cy: Int, radius: Int): Boolean {
+                  val w = bmp.width
+                  val h = bmp.height
+                  var maxLum = 0.0
+                  var minLum = 255.0
+
+                  for (dy in -radius..radius step 2) {
+                      for (dx in -radius..radius step 2) {
+                          val px = (cx + dx).coerceIn(0, w - 1)
+                          val py = (cy + dy).coerceIn(0, h - 1)
+                          val p = bmp.getPixel(px, py)
+                          val lum = Color.red(p) * 0.299 + Color.green(p) * 0.587 + Color.blue(p) * 0.114
+                          if (lum > maxLum) maxLum = lum
+                          if (lum < minLum) minLum = lum
+                      }
+                  }
+                  return (maxLum - minLum) > 58.0
+              }
+
+              fun isResultScreenVisible(bmp: Bitmap): Boolean {
+                  val w = bmp.width
+                  val h = bmp.height
+                  val btnY = BotConfig.playAgainYRatio
+                  val ySamples = floatArrayOf(btnY - 0.014f, btnY + 0.014f)
+                  val exitXs = floatArrayOf(0.18f, 0.24f, 0.30f, 0.36f, 0.42f)
+                  val playXs = floatArrayOf(0.58f, 0.64f, 0.70f, 0.76f, 0.82f)
+
+                  val hsv = FloatArray(3)
+                  var cyanHits = 0
+                  var goldHits = 0
+
+                  for (yf in ySamples) {
+                      val py = (h * yf).toInt().coerceIn(0, h - 1)
+
+                      for (xf in exitXs) {
+                          val px = (w * xf).toInt().coerceIn(0, w - 1)
+                          Color.colorToHSV(bmp.getPixel(px, py), hsv)
+                          if (hsv[0] in 182f..218f && hsv[1] > 0.45f && hsv[2] > 0.62f) {
+                              cyanHits++
+                          }
+                      }
+
+                      for (xf in playXs) {
+                          val px = (w * xf).toInt().coerceIn(0, w - 1)
+                          Color.colorToHSV(bmp.getPixel(px, py), hsv)
+                          if (hsv[0] in 28f..58f && hsv[1] > 0.55f && hsv[2] > 0.68f) {
+                              goldHits++
+                          }
+                      }
+                  }
+
+                  return cyanHits >= 6 && goldHits >= 6
+              }
+
+              fun isMyDiceTurn(bmp: Bitmap, diceX: Float, diceY: Float): Boolean {
+                  val w = bmp.width
+                  val h = bmp.height
+                  val cx = diceX.toInt()
+                  val arrowCenterY = (diceY - h * 0.046f).toInt()
+                  val rx = (w * 0.045f).toInt().coerceAtLeast(8)
+                  val ry = (h * 0.022f).toInt().coerceAtLeast(8)
+
+                  val hsv = FloatArray(3)
+                  var arrowPixels = 0
+
+                  for (dy in -ry..ry step 2) {
+                      for (dx in -rx..rx step 2) {
+                          val px = (cx + dx).coerceIn(0, w - 1)
+                          val py = (arrowCenterY + dy).coerceIn(0, h - 1)
+                          Color.colorToHSV(bmp.getPixel(px, py), hsv)
+                          if (hsv[0] in 24f..58f && hsv[1] > 0.65f && hsv[2] > 0.75f) {
+                              arrowPixels++
+                          }
+                      }
+                  }
+                  return arrowPixels >= 12
+              }
+
+              fun detectBoardBounds(bmp: Bitmap): BoardBounds? {
+                  val size = bmp.width * 0.95f
+                  val left = (bmp.width - size) / 2f
+
+                  if (BotConfig.autoDetectBoard) {
+                      val xLeft = (left + size * 0.06f).toInt().coerceIn(0, bmp.width - 1)
+                      val xRight = (left + size * 0.94f).toInt().coerceIn(0, bmp.width - 1)
+                      val yStart = (bmp.height * 0.18f).toInt()
+                      val yEnd = (bmp.height * 0.44f).toInt()
+
+                      var y = yStart
+                      while (y <= yEnd) {
+                          val cTL = sampleRegionColor(bmp, xLeft, y + 6, 4)
+                          val cTR = sampleRegionColor(bmp, xRight, y + 6, 4)
+
+                          if (cTL != COLOR_NONE && cTR != COLOR_NONE && cTL != cTR) {
+                              val bounds = BoardBounds(left, y.toFloat(), size)
+                              if (verifyAllFourCorners(bmp, bounds)) {
+                                  return bounds
+                              }
+                          }
+                          y += 5
+                      }
+                  }
+
+                  val manual = BoardBounds(left, bmp.height * BotConfig.boardTopRatio, size)
+                  return if (verifyAllFourCorners(bmp, manual)) manual else null
+              }
+
+              private fun verifyAllFourCorners(bmp: Bitmap, b: BoardBounds): Boolean {
+                  if (b.top + b.size >= bmp.height) return false
+                  val cell = b.size / 15f
+                  val rad = (cell * 0.22f).toInt().coerceAtLeast(3)
+
+                  val pts = listOf(
+                      (b.left + cell * 0.50f).toInt() to (b.top + cell * 0.50f).toInt(),
+                      (b.left + cell * 14.50f).toInt() to (b.top + cell * 0.50f).toInt(),
+                      (b.left + cell * 0.50f).toInt() to (b.top + cell * 14.50f).toInt(),
+                      (b.left + cell * 14.50f).toInt() to (b.top + cell * 14.50f).toInt()
+                  )
+
+                  val colors = mutableSetOf<Int>()
+                  for ((cx, cy) in pts) {
+                      val c = sampleRegionColor(bmp, cx, cy, rad)
+                      if (c != COLOR_NONE) colors.add(c)
+                  }
+                  return colors.size >= 3
+              }
+
+              fun detectBottomLeftColor(bmp: Bitmap, b: BoardBounds): Int {
+                  val cell = b.size / 15f
+                  val rad = (cell * 0.22f).toInt().coerceAtLeast(3)
+                  val pts = listOf(
+                      (b.left + cell * 0.45f).toInt() to (b.top + cell * 14.55f).toInt(),
+                      (b.left + cell * 0.45f).toInt() to (b.top + cell * 9.45f).toInt(),
+                      (b.left + cell * 5.55f).toInt() to (b.top + cell * 14.55f).toInt()
+                  )
+                  val votes = IntArray(4)
+                  for ((cx, cy) in pts) {
+                      val c = sampleRegionColor(bmp, cx, cy, rad)
+                      if (c != COLOR_NONE) votes[c]++
+                  }
+                  var bestColor = COLOR_NONE
+                  var bestCount = 0
+                  for (i in 0..3) {
+                      if (votes[i] > bestCount) {
+                          bestCount = votes[i]
+                          bestColor = i
+                      }
+                  }
+                  return bestColor
+              }
+
+              fun rankBestTokenMoves(
+                  bmp: Bitmap,
+                  b: BoardBounds,
+                  playerColor: Int,
+                  estimatedRoll: Int
+              ): List<MoveTarget> {
+                  val cell = b.size / 15f
+                  val radius = (cell * 0.30f).toInt().coerceAtLeast(3)
+
+                  val myTrackTokens = mutableListOf<Int>()
+                  val enemyTrackTokens = mutableSetOf<Int>()
+
+                  for (idx in mainTrack.indices) {
+                      val (r, c) = mainTrack[idx]
+                      val cx = (b.left + (c + 0.5f) * cell).toInt()
+                      val cy = (b.top + (r + 0.5f) * cell).toInt()
+
+                      val detected = sampleRegionColor(bmp, cx, cy, radius)
+                      if (detected == COLOR_NONE) continue
+
+                      if (coloredStartTiles.contains(idx) && !hasTokenContrast(bmp, cx, cy, radius)) {
+                          continue
+                      }
+
+                      if (detected == playerColor) {
+                          myTrackTokens.add(idx)
+                      } else {
+                          enemyTrackTokens.add(idx)
+                      }
+                  }
+
+                  val candidates = mutableListOf<MoveTarget>()
+
+                  for (i in bottomLeftHomeStretch.indices) {
+                      val (r, c) = bottomLeftHomeStretch[i]
+                      val cx = (b.left + (c + 0.5f) * cell).toInt()
+                      val cy = (b.top + (r + 0.5f) * cell).toInt()
+                      if (hasTokenContrast(bmp, cx, cy, radius)) {
+                          val stepsNeeded = 5 - i
+                          val finishScore = when {
+                              estimatedRoll == stepsNeeded -> 115.0
+                              estimatedRoll < stepsNeeded -> 58.0 + i * 4.0
+                              else -> 12.0
+                          }
+                          candidates.add(MoveTarget(cx.toFloat(), cy.toFloat(), finishScore, "Home"))
+                      }
+                  }
+
+                  for (idx in myTrackTokens) {
+                      val stepsMoved = (idx - PLAYER_START_INDEX + 52) % 52
+                      val targetIdx = (idx + estimatedRoll) % 52
+                      var score = 0.0
+                      var reason = "Adv"
+
+                      if (stepsMoved <= 50 && stepsMoved + estimatedRoll > 50) {
+                          score += 95.0
+                          reason = "InHome"
+                      } else {
+                          if (enemyTrackTokens.contains(targetIdx) && !safeIndices.contains(targetIdx)) {
+                              score += 100.0
+                              reason = "Cut"
+                          }
+                          if (safeIndices.contains(targetIdx)) {
+                              score += 60.0
+                              reason = "Safe"
+                          }
+                          if (!safeIndices.contains(idx) && isEnemyBehind(idx, enemyTrackTokens)) {
+                              score += 75.0
+                              reason = "Run"
+                          }
+                          if (safeIndices.contains(idx)) {
+                              score -= 25.0
+                          }
+                          if (!safeIndices.contains(targetIdx) && isEnemyBehind(targetIdx, enemyTrackTokens)) {
+                              score -= 80.0
+                          }
+                      }
+
+                      score += stepsMoved * 0.45
+
+                      val (r, c) = mainTrack[idx]
+                      candidates.add(
+                          MoveTarget(
+                              b.left + (c + 0.5f) * cell,
+                              b.top + (r + 0.5f) * cell,
+                              score,
+                              reason
+                          )
+                      )
+                  }
+
+                  val yardTokens = findBottomLeftYardTokens(bmp, b, playerColor)
+                  if (yardTokens.isNotEmpty()) {
+                      val yardScore = when {
+                          myTrackTokens.isEmpty() -> 120.0
+                          myTrackTokens.size == 1 -> 52.0
+                          else -> 22.0
+                      }
+                      candidates.add(MoveTarget(yardTokens[0].x, yardTokens[0].y, yardScore, "Yard"))
+                      if (yardTokens.size > 1) {
+                          candidates.add(MoveTarget(yardTokens[1].x, yardTokens[1].y, yardScore - 15.0, "Yard2"))
+                      }
+                  }
+
+                  return candidates.sortedByDescending { it.score }
+              }
+
+              private fun isEnemyBehind(tileIdx: Int, enemies: Set<Int>): Boolean {
+                  for (d in 1..6) {
+                      val behind = (tileIdx - d + 52) % 52
+                      if (enemies.contains(behind)) return true
+                  }
+                  return false
+              }
+
+              private fun findBottomLeftYardTokens(
+                  bmp: Bitmap,
+                  b: BoardBounds,
+                  playerColor: Int
+              ): List<MoveTarget> {
+                  val cell = b.size / 15f
+                  val radius = (cell * 0.36f).toInt().coerceAtLeast(4)
+                  val found = mutableListOf<MoveTarget>()
+
+                  for ((r, c) in bottomLeftYardSlots) {
+                      val cx = (b.left + c * cell).toInt()
+                      val cy = (b.top + r * cell).toInt()
+                      val detected = sampleRegionColor(bmp, cx, cy, radius)
+                      if (detected == playerColor && hasTokenContrast(bmp, cx, cy, radius)) {
+                          found.add(MoveTarget(cx.toFloat(), cy.toFloat(), 0.0, "Yard"))
+                      }
+                  }
+                  return found
+              }
+
+              fun estimateDiceRollFromBox(bmp: Bitmap, diceX: Float, diceY: Float): Int {
+                  val boxHalf = (bmp.width * 0.052f).toInt().coerceAtLeast(10)
+                  var darkPips = 0
+                  val minX = (diceX - boxHalf).toInt().coerceIn(0, bmp.width - 1)
+                  val maxX = (diceX + boxHalf).toInt().coerceIn(0, bmp.width - 1)
+                  val minY = (diceY - boxHalf).toInt().coerceIn(0, bmp.height - 1)
+                  val maxY = (diceY + boxHalf).toInt().coerceIn(0, bmp.height - 1)
+
+                  for (y in minY..maxY step 2) {
+                      for (x in minX..maxX step 2) {
+                          val p = bmp.getPixel(x, y)
+                          val lum = Color.red(p) * 0.299 + Color.green(p) * 0.587 + Color.blue(p) * 0.114
+                          if (lum < 85) darkPips++
+                      }
+                  }
+                  return when {
+                      darkPips < 12 -> 1
+                      darkPips < 24 -> 2
+                      darkPips < 36 -> 3
+                      darkPips < 50 -> 4
+                      darkPips < 64 -> 5
+                      else -> 6
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/offline/ludobot/BotOverlayService.kt
+          package com.offline.ludobot
+
+          import android.app.Activity
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.Service
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.ServiceInfo
+          import android.graphics.Bitmap
+          import android.graphics.Color
+          import android.graphics.PixelFormat
+          import android.graphics.drawable.GradientDrawable
+          import android.hardware.display.DisplayManager
+          import android.hardware.display.VirtualDisplay
+          import android.media.ImageReader
+          import android.media.projection.MediaProjection
+          import android.media.projection.MediaProjectionManager
+          import android.os.Build
+          import android.os.Handler
+          import android.os.IBinder
+          import android.os.Looper
+          import android.os.SystemClock
+          import android.util.DisplayMetrics
+          import android.view.Gravity
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.WindowManager
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import android.widget.Toast
+          import kotlin.math.abs
+
+          class BotOverlayService : Service() {
+
+              private lateinit var windowManager: WindowManager
+              private var overlayView: LinearLayout? = null
+              private var toggleBtn: TextView? = null
+              private var counterBadge: TextView? = null
+
+              private var mediaProjection: MediaProjection? = null
+              private var virtualDisplay: VirtualDisplay? = null
+              private var imageReader: ImageReader? = null
+
+              private var screenWidth = 1080
+              private var screenHeight = 2400
+              private var captureWidth = 540
+              private var captureHeight = 1200
+              private val scaleFactor = 2f
+
+              private val handler = Handler(Looper.getMainLooper())
+              private var detectedColor = StrategyEngine.COLOR_NONE
+              private var moveAttemptIndex = 0
+              private var ticksSinceLastRoll = 0
+              private var lastResultHandledAt = 0L
+              private var nullFrames = 0
+              private var statusLabel = "OFF"
+
+              private val botLoop = object : Runnable {
+                  override fun run() {
+                      if (BotConfig.isRunning) {
+                          processFrame()
+                      }
+                      handler.postDelayed(this, 750L)
+                  }
+              }
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onCreate() {
+                  super.onCreate()
+                  windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                  val dm = DisplayMetrics()
+                  @Suppress("DEPRECATION")
+                  windowManager.defaultDisplay.getRealMetrics(dm)
+                  screenWidth = dm.widthPixels
+                  screenHeight = dm.heightPixels
+                  captureWidth = (screenWidth / scaleFactor).toInt().coerceAtLeast(360)
+                  captureHeight = (screenHeight / scaleFactor).toInt().coerceAtLeast(640)
+              }
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  startBotForeground()
+
+                  val resultCode = intent?.getIntExtra("resultCode", Activity.RESULT_CANCELED)
+                      ?: Activity.RESULT_CANCELED
+                  @Suppress("DEPRECATION")
+                  val data = intent?.getParcelableExtra<Intent>("data")
+
+                  if (resultCode == Activity.RESULT_OK && data != null) {
+                      setupMediaProjection(resultCode, data)
+                  }
+
+                  if (overlayView == null) {
+                      createFloatingButton()
+                  }
+
+                  handler.removeCallbacks(botLoop)
+                  handler.postDelayed(botLoop, 800L)
+                  return START_STICKY
+              }
+
+              private fun startBotForeground() {
+                  val channelId = "ludo_bot_channel"
+                  val nm = getSystemService(NotificationManager::class.java)
+                  if (nm.getNotificationChannel(channelId) == null) {
+                      val ch = NotificationChannel(
+                          channelId,
+                          "Ludo Tactical Bot",
+                          NotificationManager.IMPORTANCE_LOW
+                      )
+                      nm.createNotificationChannel(ch)
+                  }
+
+                  val notif = Notification.Builder(this, channelId)
+                      .setContentTitle("Ludo Tactical Bot v3")
+                      .setContentText("Auto-Color + Smart Play Again active")
+                      .setSmallIcon(R.drawable.ic_bot)
+                      .build()
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      startForeground(101, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                  } else {
+                      startForeground(101, notif)
+                  }
+              }
+
+              private fun setupMediaProjection(resultCode: Int, data: Intent) {
+                  val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                  mediaProjection?.stop()
+                  mediaProjection = mpm.getMediaProjection(resultCode, data)
+
+                  mediaProjection?.registerCallback(object : MediaProjection.Callback() {
+                      override fun onStop() {
+                          BotConfig.isRunning = false
+                          statusLabel = "OFF"
+                          updateButtonUI()
+                      }
+                  }, handler)
+
+                  imageReader?.close()
+                  imageReader = ImageReader.newInstance(captureWidth, captureHeight, PixelFormat.RGBA_8888, 2)
+
+                  virtualDisplay?.release()
+                  virtualDisplay = mediaProjection?.createVirtualDisplay(
+                      "LudoBotCapture",
+                      captureWidth,
+                      captureHeight,
+                      resources.displayMetrics.densityDpi,
+                      DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                      imageReader!!.surface,
+                      null,
+                      handler
+                  )
+              }
+
+              private fun createFloatingButton() {
+                  val container = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(22, 12, 22, 12)
+                      background = GradientDrawable().apply {
+                          setColor(Color.parseColor("#E61A1A2E"))
+                          cornerRadius = 60f
+                          setStroke(3, Color.parseColor("#FF5252"))
+                      }
+                  }
+
+                  val btn = TextView(this).apply {
+                      text = "▶ OFF"
+                      textSize = 13f
+                      setTextColor(Color.WHITE)
+                      setPadding(6, 4, 12, 4)
+                  }
+
+                  val badge = TextView(this).apply {
+                      text = "${BotConfig.gamesPlayed}/${BotConfig.maxGames}"
+                      textSize = 12f
+                      setTextColor(Color.parseColor("#FFD54F"))
+                      setPadding(8, 4, 6, 4)
+                  }
+
+                  container.addView(btn)
+                  container.addView(badge)
+
+                  val params = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                      PixelFormat.TRANSLUCENT
+                  ).apply {
+                      gravity = Gravity.TOP or Gravity.START
+                      x = 30
+                      y = 260
+                  }
+
+                  var initX = 0
+                  var initY = 0
+                  var touchX = 0f
+                  var touchY = 0f
+                  var isDragging = false
+
+                  container.setOnTouchListener { _: View, event: MotionEvent ->
+                      when (event.action) {
+                          MotionEvent.ACTION_DOWN -> {
+                              initX = params.x
+                              initY = params.y
+                              touchX = event.rawX
+                              touchY = event.rawY
+                              isDragging = false
+                              true
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              val dx = (event.rawX - touchX).toInt()
+                              val dy = (event.rawY - touchY).toInt()
+                              if (abs(dx) > 10 || abs(dy) > 10) {
+                                  isDragging = true
+                                  params.x = initX + dx
+                                  params.y = initY + dy
+                                  windowManager.updateViewLayout(container, params)
+                              }
+                              true
+                          }
+                          MotionEvent.ACTION_UP -> {
+                              if (!isDragging) {
+                                  if (LudoAccessibilityService.instance == null) {
+                                      Toast.makeText(
+                                          this,
+                                          "Accessibility ON nahi hai! Settings se ON karo.",
+                                          Toast.LENGTH_SHORT
+                                      ).show()
+                                      return@setOnTouchListener true
+                                  }
+                                  if (!BotConfig.isRunning && BotConfig.gamesPlayed >= BotConfig.maxGames) {
+                                      BotConfig.gamesPlayed = 0
+                                  }
+                                  BotConfig.isRunning = !BotConfig.isRunning
+                                  statusLabel = if (BotConfig.isRunning) "SCAN" else "OFF"
+                                  moveAttemptIndex = 0
+                                  ticksSinceLastRoll = 0
+                                  nullFrames = 0
+                                  updateButtonUI()
+                              }
+                              true
+                          }
+                          else -> false
+                      }
+                  }
+
+                  toggleBtn = btn
+                  counterBadge = badge
+                  overlayView = container
+                  windowManager.addView(container, params)
+                  updateButtonUI()
+              }
+
+              private fun updateButtonUI() {
+                  handler.post {
+                      val running = BotConfig.isRunning
+                      toggleBtn?.text = if (running) "⏸ $statusLabel" else "▶ $statusLabel"
+                      counterBadge?.text = "${BotConfig.gamesPlayed}/${BotConfig.maxGames}"
+                      (overlayView?.background as? GradientDrawable)?.setStroke(
+                          3,
+                          if (running) Color.parseColor("#00E676") else Color.parseColor("#FF5252")
+                      )
+                  }
+              }
+
+              private fun captureBitmap(): Bitmap? {
+                  val image = imageReader?.acquireLatestImage() ?: return null
+                  return try {
+                      val plane = image.planes[0]
+                      val buffer = plane.buffer
+                      val pixelStride = plane.pixelStride
+                      val rowStride = plane.rowStride
+                      val rowPadding = rowStride - pixelStride * captureWidth
+                      val padded = Bitmap.createBitmap(
+                          captureWidth + rowPadding / pixelStride,
+                          captureHeight,
+                          Bitmap.Config.ARGB_8888
+                      )
+                      padded.copyPixelsFromBuffer(buffer)
+                      if (rowPadding != 0) {
+                          val cropped = Bitmap.createBitmap(padded, 0, 0, captureWidth, captureHeight)
+                          padded.recycle()
+                          cropped
+                      } else {
+                          padded
+                      }
+                  } catch (e: Exception) {
+                      null
+                  } finally {
+                      image.close()
+                  }
+              }
+
+              private fun processFrame() {
+                  val acc = LudoAccessibilityService.instance
+                  if (acc == null) {
+                      statusLabel = "NO ACC"
+                      updateButtonUI()
+                      return
+                  }
+
+                  val bmp = captureBitmap()
+                  if (bmp == null) {
+                      nullFrames++
+                      if (nullFrames >= 3) {
+                          statusLabel = "NO CAP"
+                          updateButtonUI()
+                      }
+                      return
+                  }
+                  nullFrames = 0
+
+                  try {
+                      if (StrategyEngine.isResultScreenVisible(bmp)) {
+                          val now = SystemClock.elapsedRealtime()
+                          if (now - lastResultHandledAt > 12_000L) {
+                              lastResultHandledAt = now
+                              BotConfig.gamesPlayed++
+                              moveAttemptIndex = 0
+                              ticksSinceLastRoll = 0
+
+                              if (BotConfig.gamesPlayed >= BotConfig.maxGames) {
+                                  BotConfig.isRunning = false
+                                  statusLabel = "DONE"
+                                  updateButtonUI()
+                                  handler.post {
+                                      Toast.makeText(
+                                          this,
+                                          "${BotConfig.maxGames} games complete! Bot ruk gaya.",
+                                          Toast.LENGTH_LONG
+                                      ).show()
+                                  }
+                                  return
+                              }
+
+                              statusLabel = "AGAIN"
+                              updateButtonUI()
+                              acc.humanTap(
+                                  screenWidth * BotConfig.playAgainXRatio,
+                                  screenHeight * BotConfig.playAgainYRatio
+                              )
+                          } else {
+                              if (now - lastResultHandledAt in 2500L..6000L) {
+                                  acc.humanTap(
+                                      screenWidth * BotConfig.playAgainXRatio,
+                                      screenHeight * BotConfig.playAgainYRatio
+                                  )
+                              }
+                          }
+                          return
+                      }
+
+                      val bounds = StrategyEngine.detectBoardBounds(bmp)
+                      if (bounds == null) {
+                          statusLabel = "WAIT"
+                          updateButtonUI()
+                          return
+                      }
+
+                      val blColor = StrategyEngine.detectBottomLeftColor(bmp, bounds)
+                      if (blColor != StrategyEngine.COLOR_NONE) {
+                          detectedColor = blColor
+                      }
+                      if (detectedColor == StrategyEngine.COLOR_NONE) {
+                          statusLabel = "SCAN"
+                          updateButtonUI()
+                          return
+                      }
+
+                      val cTag = StrategyEngine.colorCode(detectedColor)
+                      val diceX = bmp.width * BotConfig.diceXRatio
+                      val diceY = bmp.height * BotConfig.diceYRatio
+
+                      val isDiceTurn = StrategyEngine.isMyDiceTurn(bmp, diceX, diceY)
+                      if (isDiceTurn) {
+                          statusLabel = "$cTag·ROLL"
+                          updateButtonUI()
+                          moveAttemptIndex = 0
+                          ticksSinceLastRoll = 0
+                          acc.humanTap(diceX * scaleFactor, diceY * scaleFactor)
+                          return
+                      }
+
+                      ticksSinceLastRoll++
+                      val roll = StrategyEngine.estimateDiceRollFromBox(bmp, diceX, diceY)
+                      val rankedMoves = StrategyEngine.rankBestTokenMoves(bmp, bounds, detectedColor, roll)
+
+                      if (rankedMoves.isNotEmpty() && ticksSinceLastRoll <= 4) {
+                          val pick = rankedMoves[moveAttemptIndex % rankedMoves.size]
+                          moveAttemptIndex++
+                          statusLabel = "$cTag·${pick.reason}"
+                          updateButtonUI()
+                          acc.humanTap(pick.x * scaleFactor, pick.y * scaleFactor)
+                      } else if (ticksSinceLastRoll >= 5) {
+                          ticksSinceLastRoll = 0
+                          moveAttemptIndex = 0
+                          statusLabel = "$cTag·TAP"
+                          updateButtonUI()
+                          acc.humanTap(diceX * scaleFactor, diceY * scaleFactor)
+                      } else {
+                          statusLabel = "$cTag·IDLE"
+                          updateButtonUI()
+                      }
+                  } finally {
+                      bmp.recycle()
+                  }
+              }
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  BotConfig.isRunning = false
+                  handler.removeCallbacks(botLoop)
+                  overlayView?.let { windowManager.removeView(it) }
+                  virtualDisplay?.release()
+                  imageReader?.close()
+                  mediaProjection?.stop()
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/offline/ludobot/MainActivity.kt
+          package com.offline.ludobot
+
+          import android.Manifest
+          import android.app.Activity
+          import android.content.Context
+          import android.content.Intent
+          import android.graphics.Color
+          import android.media.projection.MediaProjectionManager
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.text.InputType
+          import android.widget.Button
+          import android.widget.CheckBox
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.SeekBar
+          import android.widget.TextView
+          import android.widget.Toast
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.app.ActivityCompat
+
+          class MainActivity : AppCompatActivity() {
+
+              private val projectionLauncher = registerForActivityResult(
+                  ActivityResultContracts.StartActivityForResult()
+              ) { result ->
+                  if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+                      val intent = Intent(this, BotOverlayService::class.java).apply {
+                          putExtra("resultCode", result.resultCode)
+                          putExtra("data", result.data)
+                      }
+                      startForegroundService(intent)
+                      Toast.makeText(this, "Floating Bot Ready! Game open karke button tap karo.", Toast.LENGTH_LONG).show()
+                      moveTaskToBack(true)
+                  } else {
+                      Toast.makeText(this, "Screen capture me 'Entire Screen' allow karo.", Toast.LENGTH_SHORT).show()
+                  }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 10)
+                  }
+
+                  val scroll = ScrollView(this).apply {
+                      setBackgroundColor(Color.parseColor("#12121F"))
+                  }
+
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(40, 36, 40, 60)
+                  }
+
+                  fun label(txt: String) = TextView(this).apply {
+                      text = txt
+                      setTextColor(Color.parseColor("#E0E0E0"))
+                      textSize = 14f
+                      setPadding(0, 18, 0, 6)
+                  }
+
+                  val title = TextView(this).apply {
+                      text = "Ludo Tactical AutoBot v3"
+                      setTextColor(Color.parseColor("#00E676"))
+                      textSize = 22f
+                      setPadding(0, 0, 0, 6)
+                  }
+                  root.addView(title)
+
+                  val info = TextView(this).apply {
+                      text = "Auto Color Detect: ON (Bottom-Left Player) • Auto Play Again: ON"
+                      setTextColor(Color.parseColor("#80CBC4"))
+                      textSize = 13f
+                      setPadding(0, 0, 0, 14)
+                  }
+                  root.addView(info)
+
+                  root.addView(label("Kitne games ke baad rukna hai? (Default: 10)"))
+                  val gamesInput = EditText(this).apply {
+                      inputType = InputType.TYPE_CLASS_NUMBER
+                      setText(BotConfig.maxGames.toString())
+                      setTextColor(Color.WHITE)
+                      setBackgroundColor(Color.parseColor("#1F1F35"))
+                      setPadding(24, 18, 24, 18)
+                  }
+                  root.addView(gamesInput)
+
+                  val autoBoardCheck = CheckBox(this).apply {
+                      text = "Auto-Detect Board Position (Recommended)"
+                      isChecked = BotConfig.autoDetectBoard
+                      setTextColor(Color.parseColor("#80CBC4"))
+                      setPadding(0, 18, 0, 6)
+                      setOnCheckedChangeListener { _, checked ->
+                          BotConfig.autoDetectBoard = checked
+                      }
+                  }
+                  root.addView(autoBoardCheck)
+
+                  val diceXLabel = label("Dice Left-Right: ${(BotConfig.diceXRatio * 100).toInt()}%")
+                  root.addView(diceXLabel)
+                  root.addView(SeekBar(this).apply {
+                      max = 100
+                      progress = (BotConfig.diceXRatio * 100).toInt()
+                      setOnSeekBarChangeListener(simpleSeek { p ->
+                          BotConfig.diceXRatio = p / 100f
+                          diceXLabel.text = "Dice Left-Right: $p%"
+                      })
+                  })
+
+                  val diceYLabel = label("Dice Top-Bottom: ${(BotConfig.diceYRatio * 100).toInt()}%")
+                  root.addView(diceYLabel)
+                  root.addView(SeekBar(this).apply {
+                      max = 100
+                      progress = (BotConfig.diceYRatio * 100).toInt()
+                      setOnSeekBarChangeListener(simpleSeek { p ->
+                          BotConfig.diceYRatio = p / 100f
+                          diceYLabel.text = "Dice Top-Bottom: $p%"
+                      })
+                  })
+
+                  val paXLabel = label("Play Again Left-Right: ${(BotConfig.playAgainXRatio * 100).toInt()}%")
+                  root.addView(paXLabel)
+                  root.addView(SeekBar(this).apply {
+                      max = 100
+                      progress = (BotConfig.playAgainXRatio * 100).toInt()
+                      setOnSeekBarChangeListener(simpleSeek { p ->
+                          BotConfig.playAgainXRatio = p / 100f
+                          paXLabel.text = "Play Again Left-Right: $p%"
+                      })
+                  })
+
+                  val paYLabel = label("Play Again Top-Bottom: ${(BotConfig.playAgainYRatio * 100).toInt()}%")
+                  root.addView(paYLabel)
+                  root.addView(SeekBar(this).apply {
+                      max = 100
+                      progress = (BotConfig.playAgainYRatio * 100).toInt()
+                      setOnSeekBarChangeListener(simpleSeek { p ->
+                          BotConfig.playAgainYRatio = p / 100f
+                          paYLabel.text = "Play Again Top-Bottom: $p%"
+                      })
+                  })
+
+                  root.addView(Button(this).apply {
+                      text = "1. Allow Floating Overlay Permission"
+                      setOnClickListener {
+                          startActivity(
+                              Intent(
+                                  Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                  Uri.parse("package:$packageName")
+                              )
+                          )
+                      }
+                  })
+
+                  root.addView(Button(this).apply {
+                      text = "2. Enable Accessibility Service (Ludo Tactical Bot)"
+                      setOnClickListener {
+                          startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                      }
+                  })
+
+                  root.addView(Button(this).apply {
+                      text = "3. START FLOATING BOT"
+                      setBackgroundColor(Color.parseColor("#00C853"))
+                      setTextColor(Color.BLACK)
+                      setPadding(0, 26, 0, 26)
+                      setOnClickListener {
+                          if (!Settings.canDrawOverlays(this@MainActivity)) {
+                              Toast.makeText(this@MainActivity, "Pehle Overlay permission ON karo!", Toast.LENGTH_SHORT).show()
+                              return@setOnClickListener
+                          }
+                          if (LudoAccessibilityService.instance == null) {
+                              Toast.makeText(this@MainActivity, "Pehle Accessibility Service ON karo!", Toast.LENGTH_SHORT).show()
+                              return@setOnClickListener
+                          }
+
+                          BotConfig.maxGames = gamesInput.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 10
+                          BotConfig.gamesPlayed = 0
+
+                          val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                          projectionLauncher.launch(mpm.createScreenCaptureIntent())
+                      }
+                  })
+
+                  scroll.addView(root)
+                  setContentView(scroll)
+              }
+
+              private fun simpleSeek(onChange: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
+                  override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                      onChange(progress)
+                  }
+                  override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                  override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+              }
+          }
+          EOF
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload Ready APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ludo-Tactical-Bot-v3-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
