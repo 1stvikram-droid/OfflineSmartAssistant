@@ -1,4 +1,4 @@
-name: Build Offline Ludo Bot APK v12 (AQ Vertex + AIza Hybrid AI + Key Tester + Zero-Freeze)
+name: Build Offline Ludo Bot APK v13 (Vertex AQ Priority + Gemini 2.5 Fix + Zero-Freeze)
 
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "LudoThinkingAgentV12"
+          rootProject.name = "LudoThinkingAgentV13"
           include ':app'
           EOF
 
@@ -77,8 +77,8 @@ jobs:
                   applicationId "com.offline.ludobot"
                   minSdk 26
                   targetSdk 34
-                  versionCode 12
-                  versionName "12.0-THINKING-PRO"
+                  versionCode 13
+                  versionName "13.0-THINKING-PRO"
               }
 
               buildTypes {
@@ -139,7 +139,7 @@ jobs:
               <application
                   android:allowBackup="true"
                   android:icon="@drawable/ic_bot"
-                  android:label="Ludo Thinking AI v12"
+                  android:label="Ludo Thinking AI v13"
                   android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar">
 
                   <activity
@@ -177,31 +177,27 @@ jobs:
           import android.content.Context
 
           object BotConfig {
-              private const val PREFS = "ludo_thinking_v12_prefs"
+              private const val PREFS = "ludo_thinking_v13_prefs"
 
               @Volatile var isRunning: Boolean = false
               @Volatile var winsCount: Int = 0
               @Volatile var targetWins: Int = 13
               @Volatile var totalMatches: Int = 0
 
-              // Hybrid AI Thinking Brain (Supports BOTH Vertex AI 'AQ.' & AI Studio 'AIza' keys!)
               @Volatile var geminiApiKey: String = ""
               @Volatile var enableAiVisionBrain: Boolean = true
               @Volatile var enableAiMoveThinking: Boolean = false
               @Volatile var userGoalCommand: String = "Suru ke 5 apps me 13 win 500 wali Classic 2P"
 
-              // Multi-App Batch Queue (Exact 5x6 Home Screen Cloned Grid)
               @Volatile var batchMode: Boolean = true
               @Volatile var batchStartSlot: Int = 1
               @Volatile var batchAppCount: Int = 5
               @Volatile var batchCurrentOffset: Int = 0
               @Volatile var entryBetAmount: Int = 500
 
-              // Pixel-measured 5x6 Home Screen Grid centers
               private val gridColsX = floatArrayOf(0.103f, 0.294f, 0.486f, 0.676f, 0.866f)
               private val gridRowsY = floatArrayOf(0.139f, 0.256f, 0.374f, 0.492f, 0.609f, 0.726f)
 
-              // Pixel-measured Ludo Royal Lobby & Online Setup Coordinates
               const val PLAY_ONLINE_X = 0.341f
               const val PLAY_ONLINE_Y = 0.512f
               const val CLASSIC_TAB_X = 0.216f
@@ -218,7 +214,6 @@ jobs:
               @Volatile var humanStealthMode: Boolean = true
               @Volatile var openAllFourFirst: Boolean = true
 
-              // Calibrated Gameplay Ratios
               @Volatile var diceXRatio: Float = 0.33f
               @Volatile var diceYRatio: Float = 0.81f
               @Volatile var playAgainXRatio: Float = 0.70f
@@ -386,11 +381,11 @@ jobs:
           )
 
           // =============================================================================
-          // DUAL-ENDPOINT MULTIMODAL VISION THINKING ENGINE (v12)
-          // Natively supports:
-          //   1. Vertex AI Express Keys ('AQ.Ab8...') -> aiplatform.googleapis.com
-          //   2. Google AI Studio Keys  ('AIzaSy...') -> generativelanguage.googleapis.com
-          // Auto-caches the fastest working endpoint & reports exact errors!
+          // SMART MULTIMODAL VISION THINKING ENGINE (v13)
+          // - Routes 'AQ.' keys straight to Vertex AI Express (aiplatform.googleapis.com)
+          //   using active Gemini 2.5 models (does NOT waste time on retired 2.0 404s!)
+          // - Routes 'AIza' keys to Gemini AI Studio (gemini-2.5-flash / 2.5-flash-lite)
+          // - Never blocks or freezes gameplay on errors
           // =============================================================================
           object AiThinkingEngine {
 
@@ -406,21 +401,32 @@ jobs:
               private var cachedTarget: EndpointTarget? = null
 
               private fun buildTargetsForKey(apiKey: String): List<EndpointTarget> {
-                  val vertexTargets = listOf(
-                      EndpointTarget("Vertex/2.5-flash", "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent", "gemini-2.5-flash"),
-                      EndpointTarget("Vertex/2.5-lite", "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash-lite:generateContent", "gemini-2.5-flash-lite"),
-                      EndpointTarget("Vertex/2.0-flash", "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.0-flash-001:generateContent", "gemini-2.0-flash-001")
+                  val vertexList = listOf(
+                      EndpointTarget(
+                          "Vertex/2.5-flash",
+                          "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent",
+                          "gemini-2.5-flash"
+                      ),
+                      EndpointTarget(
+                          "Vertex/2.5-lite",
+                          "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash-lite:generateContent",
+                          "gemini-2.5-flash-lite"
+                      )
                   )
-                  val studioTargets = listOf(
-                      EndpointTarget("AIStudio/2.5-flash", "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", "gemini-2.5-flash"),
-                      EndpointTarget("AIStudio/2.5-lite", "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent", "gemini-2.5-flash-lite"),
-                      EndpointTarget("AIStudio/2.0-flash", "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent", "gemini-2.0-flash")
+                  val studioList = listOf(
+                      EndpointTarget(
+                          "AIStudio/2.5-flash",
+                          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+                          "gemini-2.5-flash"
+                      ),
+                      EndpointTarget(
+                          "AIStudio/2.5-lite",
+                          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",
+                          "gemini-2.5-flash-lite"
+                      )
                   )
-                  val ordered = if (apiKey.startsWith("AQ.")) {
-                      vertexTargets + studioTargets
-                  } else {
-                      studioTargets + vertexTargets
-                  }
+
+                  val ordered = if (apiKey.startsWith("AQ.")) vertexList else studioList
                   val cached = cachedTarget
                   return if (cached != null && cachedKey == apiKey) {
                       listOf(cached) + ordered.filter { it.urlBase != cached.urlBase }
@@ -431,10 +437,11 @@ jobs:
 
               fun testApiKey(rawKey: String): Pair<Boolean, String> {
                   val apiKey = BotConfig.sanitizeKey(rawKey)
-                  if (apiKey.length < 16) return false to "Key bahut chhoti hai! Sahi API key paste karo."
+                  if (apiKey.length < 16) return false to "Key bahut chhoti hai!"
 
                   val targets = buildTargetsForKey(apiKey)
-                  var lastErr = "Network error"
+                  val failures = mutableListOf<String>()
+
                   for (t in targets) {
                       val (ok, info) = sendRawRequest(
                           target = t,
@@ -446,11 +453,11 @@ jobs:
                       if (ok) {
                           cachedKey = apiKey
                           cachedTarget = t
-                          return true to "WORKING! (${t.label})"
+                          return true to "CONNECTED! (${t.label})"
                       }
-                      lastErr = "${t.label} -> $info"
+                      failures.add("${t.model}: $info")
                   }
-                  return false to "Key fail hui: $lastErr"
+                  return false to failures.joinToString(" | ").take(120)
               }
 
               fun analyzeScreenAndThink(
@@ -459,13 +466,13 @@ jobs:
                   extraContext: String
               ): AiCallResult {
                   val apiKey = BotConfig.sanitizeKey(BotConfig.geminiApiKey)
-                  if (apiKey.length < 16) return AiCallResult(null, "No API key")
+                  if (apiKey.length < 16) return AiCallResult(null, "No key")
 
                   val base64Jpeg = encodeBitmapToBase64Jpeg(bmp)
                       ?: return AiCallResult(null, "Img encode err")
 
                   val prompt = buildString {
-                      append("You are a smart human-like Android gaming agent playing Ludo Royal.\n")
+                      append("You are an intelligent human-like Android gaming agent playing Ludo Royal.\n")
                       append("USER GOAL: ${BotConfig.userGoalCommand}\n")
                       append("CONTEXT: $extraContext\n")
                       append("SITUATION: $modeHint\n\n")
@@ -569,7 +576,6 @@ jobs:
                           .put("maxOutputTokens", maxTokens)
                           .put("responseMimeType", "application/json")
 
-                      // Disable slow reasoning token burn on Gemini 2.5 Flash so JSON never truncates!
                       if (target.model.contains("2.5")) {
                           genConfig.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
                       }
@@ -610,7 +616,7 @@ jobs:
               private fun extractErrorMessage(errJson: String): String {
                   return try {
                       val obj = JSONObject(errJson)
-                      obj.optJSONObject("error")?.optString("message", "")?.take(55) ?: ""
+                      obj.optJSONObject("error")?.optString("message", "")?.take(50) ?: ""
                   } catch (_: Exception) {
                       errJson.take(40)
                   }
@@ -1954,12 +1960,12 @@ jobs:
                   val channelId = "ludo_bot_channel"
                   val nm = getSystemService(NotificationManager::class.java)
                   if (nm.getNotificationChannel(channelId) == null) {
-                      val ch = NotificationChannel(channelId, "Ludo Thinking AI v12", NotificationManager.IMPORTANCE_LOW)
+                      val ch = NotificationChannel(channelId, "Ludo Thinking AI v13", NotificationManager.IMPORTANCE_LOW)
                       nm.createNotificationChannel(ch)
                   }
                   val notif = Notification.Builder(this, channelId)
-                      .setContentTitle("Ludo Thinking AI v12")
-                      .setContentText("AQ Vertex + AIza Hybrid Brain active")
+                      .setContentTitle("Ludo Thinking AI v13")
+                      .setContentText("Vertex AQ + Gemini 2.5 Hybrid Brain active")
                       .setSmallIcon(R.drawable.ic_bot)
                       .build()
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -2284,7 +2290,6 @@ jobs:
                           } else {
                               consecutiveAiErrors++
                               if (consecutiveAiErrors >= 2) {
-                                  // Pause AI for 25s and smoothly run Offline Brain so bot NEVER freezes!
                                   aiCooldownUntilMs = SystemClock.elapsedRealtime() + 25_000L
                                   consecutiveAiErrors = 0
                               }
@@ -2357,7 +2362,6 @@ jobs:
 
                   var keepBmpForPulse = false
                   try {
-                      // 1. WIN / LOSE Result Screen Handling
                       if (BoardVision.isResultScreenVisible(bmp)) {
                           waitingForMoveAfterRoll = false
                           waitingToLaunchNextIcon = false
@@ -2421,7 +2425,6 @@ jobs:
                           return 1000L
                       }
 
-                      // 2. AUTO ONLINE SETUP SCREEN (2000 -> tap '-' till 500 -> tap START!)
                       if (BoardVision.isOnlineSetupScreenVisible(bmp)) {
                           waitingToLaunchNextIcon = false
                           waitingForMoveAfterRoll = false
@@ -2456,7 +2459,6 @@ jobs:
                           return 3400L
                       }
 
-                      // 3. AUTO MAIN LOBBY SCREEN (Tap PLAY ONLINE!)
                       if (BoardVision.isLobbyScreenVisible(bmp)) {
                           waitingToLaunchNextIcon = false
                           waitingForMoveAfterRoll = false
@@ -2475,7 +2477,6 @@ jobs:
                           return 1700L
                       }
 
-                      // 4. GAMEPLAY BOARD DETECTION (or POPUP / UNKNOWN SCREEN THINKING!)
                       val bounds = BoardVision.detectBoardBounds(bmp)
                       if (bounds == null) {
                           waitingForMoveAfterRoll = false
@@ -2495,14 +2496,12 @@ jobs:
 
                           unknownScreenTicks++
 
-                          // Step A: Hybrid AI Thinking on Popups / Unknown Screens (with instant offline fallback!)
                           if (unknownScreenTicks >= 2 && canUseAiNow(now)) {
                               val ctx = "App #${currentSlotNumber()} (${BotConfig.batchCurrentOffset + 1}/${BotConfig.batchAppCount}), Wins ${BotConfig.winsCount}/${BotConfig.targetWins}, Entry ${BotConfig.entryBetAmount}"
                               val dispatched = dispatchAiThinking(acc, bmp, "UNKNOWN_SCREEN_OR_POPUP", ctx)
                               if (dispatched) return 1800L
                           }
 
-                          // Step B: Offline Popup Hunter (Always runs if AI is on cooldown or OFF!)
                           if (unknownScreenTicks >= 2) {
                               val dismissed = acc.tapDismissTextIfVisible()
                               if (dismissed != null) {
@@ -2535,7 +2534,6 @@ jobs:
                           return 1150L
                       }
 
-                      // We are ON THE LUDO BOARD!
                       waitingToLaunchNextIcon = false
                       unknownScreenTicks = 0
                       val blColor = BoardVision.detectBottomLeftColor(bmp, bounds)
@@ -2550,7 +2548,6 @@ jobs:
                       val diceX = bmp.width * BotConfig.diceXRatio
                       val diceY = bmp.height * BotConfig.diceYRatio
 
-                      // 5. Roll Phase
                       if (BoardVision.isMyDiceTurn(bmp, diceX, diceY)) {
                           statusLabel = "$cTag·ROLL"
                           thoughtText = "Meri baari -> Dice roll"
@@ -2566,7 +2563,6 @@ jobs:
                           return nextHumanDelayMs(justRolled = true, madeMove = false)
                       }
 
-                      // 6. Zero-Stall 3-Layer Move Phase (Local Expectiminimax -> Pulse Detector -> AI Rescue!)
                       val elapsedSinceRoll = now - rollSentAtMs
                       if (waitingForMoveAfterRoll && elapsedSinceRoll in 800L..9000L) {
                           val roll = BoardVision.readDiceRollRobust(bmp, diceX, diceY)
@@ -2597,7 +2593,6 @@ jobs:
                               return nextHumanDelayMs(justRolled = false, madeMove = false)
                           }
 
-                          // LAYER 1: Fast Local 5-Tier Expectiminimax Brain (or optional AI Move Thinking with fallback)
                           if (moveAttemptIndex == 0 && roll in 1..6) {
                               val ranked = LudoApexBrain.chooseRankedMoves(state, roll)
                               if (ranked.isNotEmpty()) {
@@ -2609,7 +2604,6 @@ jobs:
                                           acc, bmp, "CHOOSE_BEST_LUDO_MOVE",
                                           "Our color is $cTag (Bottom-Left). Dice rolled $roll. Pick best safe token to tap."
                                       ) {
-                                          // Instant offline fallback if AI errors!
                                           acc.humanTap(bestLocal.x * scaleFactor, bestLocal.y * scaleFactor, spreadPx = 5f)
                                       }
                                       if (sent) return 1500L
@@ -2628,7 +2622,6 @@ jobs:
                               }
                           }
 
-                          // LAYER 2: PULSE / BOUNCE MOVABLE-TOKEN DETECTOR (100% Offline Zero-Stall!)
                           val prev = prevPulseBitmap
                           if (prev == null) {
                               prevPulseBitmap = bmp
@@ -2652,7 +2645,6 @@ jobs:
                               }
                           }
 
-                          // LAYER 3: AI STUCK-MOVE RECOVERY
                           if (elapsedSinceRoll > 3200L && canUseAiNow(now)) {
                               moveAttemptIndex++
                               val sent = dispatchAiThinking(
@@ -2679,7 +2671,6 @@ jobs:
                           return 380L
                       }
 
-                      // 7. Opponent Turn
                       waitingForMoveAfterRoll = false
                       clearPulseBitmap()
                       idleTicks++
@@ -2759,7 +2750,7 @@ jobs:
                           putExtra("data", result.data)
                       }
                       startForegroundService(intent)
-                      Toast.makeText(this, "Ludo Thinking AI v12 Ready! Home Screen ya Game me ▶ tap karo.", Toast.LENGTH_LONG).show()
+                      Toast.makeText(this, "Ludo Thinking AI v13 Ready! Home Screen ya Game me ▶ tap karo.", Toast.LENGTH_LONG).show()
                       moveTaskToBack(true)
                   } else {
                       Toast.makeText(this, "Screen capture me 'Entire Screen' allow karo.", Toast.LENGTH_SHORT).show()
@@ -2800,20 +2791,19 @@ jobs:
                   }
 
                   root.addView(TextView(this).apply {
-                      text = "Ludo Thinking AI v12"
+                      text = "Ludo Thinking AI v13"
                       setTextColor(Color.parseColor("#00E676"))
                       textSize = 22f
                       setPadding(0, 0, 0, 4)
                   })
 
                   root.addView(TextView(this).apply {
-                      text = "AQ. Vertex & AIza Key Support • Live Key Test • Zero-Freeze Fallback"
+                      text = "AQ. Vertex Priority • Gemini 2.5 Active • Live Key Test"
                       setTextColor(Color.parseColor("#80CBC4"))
                       textSize = 12.5f
                       setPadding(0, 0, 0, 14)
                   })
 
-                  // === DUAL-COMPATIBLE API KEY INPUT + LIVE TESTER ===
                   root.addView(label("Gemini / Vertex API Key (AQ. aur AIza dono chalenge):"))
                   val apiKeyInput = boxInput(BotConfig.geminiApiKey, numeric = false).apply {
                       hint = "AQ.Ab8... ya AIzaSy... paste karo"
@@ -2867,7 +2857,6 @@ jobs:
                   }
                   root.addView(aiMoveCheck)
 
-                  // === SMART COMMAND BOX ===
                   root.addView(label("Command Likho (e.g. 'suru ke 5 apps me 13 win 500 wali'):"))
                   val cmdInput = boxInput(BotConfig.userGoalCommand, numeric = false).apply {
                       hint = "suru ke 5 apps me 13 win 500 wali"
@@ -2971,14 +2960,14 @@ jobs:
                   })
 
                   root.addView(Button(this).apply {
-                      text = "2. Enable Accessibility Service (Ludo Thinking AI v12)"
+                      text = "2. Enable Accessibility Service (Ludo Thinking AI v13)"
                       setOnClickListener {
                           startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                       }
                   })
 
                   root.addView(Button(this).apply {
-                      text = "3. START THINKING AI v12 BOT"
+                      text = "3. START THINKING AI v13 BOT"
                       setBackgroundColor(Color.parseColor("#00C853"))
                       setTextColor(Color.BLACK)
                       setPadding(0, 26, 0, 26)
@@ -3036,6 +3025,6 @@ jobs:
       - name: Upload Ready APK
         uses: actions/upload-artifact@v4
         with:
-          name: Ludo-Thinking-AI-v12-APK
+          name: Ludo-Thinking-AI-v13-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
