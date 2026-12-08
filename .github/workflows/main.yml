@@ -1,4 +1,4 @@
-name: Build Offline Ludo Bot APK v11 (Hybrid AI Thinking Agent + Popup Vision + Pulse Move Fix)
+name: Build Offline Ludo Bot APK v12 (AQ Vertex + AIza Hybrid AI + Key Tester + Zero-Freeze)
 
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "LudoThinkingAgentV11"
+          rootProject.name = "LudoThinkingAgentV12"
           include ':app'
           EOF
 
@@ -77,8 +77,8 @@ jobs:
                   applicationId "com.offline.ludobot"
                   minSdk 26
                   targetSdk 34
-                  versionCode 11
-                  versionName "11.0-THINKING-AI"
+                  versionCode 12
+                  versionName "12.0-THINKING-PRO"
               }
 
               buildTypes {
@@ -139,7 +139,7 @@ jobs:
               <application
                   android:allowBackup="true"
                   android:icon="@drawable/ic_bot"
-                  android:label="Ludo Thinking AI v11"
+                  android:label="Ludo Thinking AI v12"
                   android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar">
 
                   <activity
@@ -177,14 +177,14 @@ jobs:
           import android.content.Context
 
           object BotConfig {
-              private const val PREFS = "ludo_thinking_v11_prefs"
+              private const val PREFS = "ludo_thinking_v12_prefs"
 
               @Volatile var isRunning: Boolean = false
               @Volatile var winsCount: Int = 0
               @Volatile var targetWins: Int = 13
               @Volatile var totalMatches: Int = 0
 
-              // Hybrid AI Thinking Brain (Gemini Multimodal API)
+              // Hybrid AI Thinking Brain (Supports BOTH Vertex AI 'AQ.' & AI Studio 'AIza' keys!)
               @Volatile var geminiApiKey: String = ""
               @Volatile var enableAiVisionBrain: Boolean = true
               @Volatile var enableAiMoveThinking: Boolean = false
@@ -226,7 +226,9 @@ jobs:
               @Volatile var boardTopRatio: Float = 0.313f
               @Volatile var autoDetectBoard: Boolean = true
 
-              fun hasApiKey(): Boolean = geminiApiKey.trim().length > 15
+              fun sanitizeKey(raw: String): String = raw.replace(Regex("\\s+"), "")
+
+              fun hasApiKey(): Boolean = sanitizeKey(geminiApiKey).length >= 16
 
               fun getAppIconCenter(slotNumber1Based: Int): Pair<Float, Float> {
                   val idx = (slotNumber1Based - 1).coerceIn(0, 29)
@@ -236,9 +238,10 @@ jobs:
               }
 
               fun save(ctx: Context) {
+                  geminiApiKey = sanitizeKey(geminiApiKey)
                   val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                   sp.edit()
-                      .putString("geminiApiKey", geminiApiKey.trim())
+                      .putString("geminiApiKey", geminiApiKey)
                       .putBoolean("enableAiVisionBrain", enableAiVisionBrain)
                       .putBoolean("enableAiMoveThinking", enableAiMoveThinking)
                       .putString("userGoalCommand", userGoalCommand)
@@ -259,7 +262,7 @@ jobs:
 
               fun load(ctx: Context) {
                   val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                  geminiApiKey = sp.getString("geminiApiKey", "") ?: ""
+                  geminiApiKey = sanitizeKey(sp.getString("geminiApiKey", "") ?: "")
                   enableAiVisionBrain = sp.getBoolean("enableAiVisionBrain", true)
                   enableAiMoveThinking = sp.getBoolean("enableAiMoveThinking", false)
                   userGoalCommand = sp.getString("userGoalCommand", userGoalCommand) ?: userGoalCommand
@@ -368,6 +371,7 @@ jobs:
           import java.io.ByteArrayOutputStream
           import java.net.HttpURLConnection
           import java.net.URL
+          import java.net.URLEncoder
 
           data class AiActionPlan(
               val thought: String,
@@ -376,58 +380,142 @@ jobs:
               val yNorm: Float
           )
 
+          data class AiCallResult(
+              val plan: AiActionPlan?,
+              val errorMsg: String?
+          )
+
           // =============================================================================
-          // REAL HUMAN-LIKE MULTIMODAL VISION THINKING ENGINE (Gemini 2.5 Flash)
-          // Looks at the ACTUAL screenshot, understands ANY popup/offer/ad/lobby/board,
-          // thinks step-by-step according to user's command, and returns exact action!
+          // DUAL-ENDPOINT MULTIMODAL VISION THINKING ENGINE (v12)
+          // Natively supports:
+          //   1. Vertex AI Express Keys ('AQ.Ab8...') -> aiplatform.googleapis.com
+          //   2. Google AI Studio Keys  ('AIzaSy...') -> generativelanguage.googleapis.com
+          // Auto-caches the fastest working endpoint & reports exact errors!
           // =============================================================================
           object AiThinkingEngine {
 
-              private val models = listOf("gemini-2.5-flash", "gemini-2.0-flash")
+              private data class EndpointTarget(
+                  val label: String,
+                  val urlBase: String,
+                  val model: String
+              )
+
+              @Volatile
+              private var cachedKey: String = ""
+              @Volatile
+              private var cachedTarget: EndpointTarget? = null
+
+              private fun buildTargetsForKey(apiKey: String): List<EndpointTarget> {
+                  val vertexTargets = listOf(
+                      EndpointTarget("Vertex/2.5-flash", "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent", "gemini-2.5-flash"),
+                      EndpointTarget("Vertex/2.5-lite", "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash-lite:generateContent", "gemini-2.5-flash-lite"),
+                      EndpointTarget("Vertex/2.0-flash", "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.0-flash-001:generateContent", "gemini-2.0-flash-001")
+                  )
+                  val studioTargets = listOf(
+                      EndpointTarget("AIStudio/2.5-flash", "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", "gemini-2.5-flash"),
+                      EndpointTarget("AIStudio/2.5-lite", "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent", "gemini-2.5-flash-lite"),
+                      EndpointTarget("AIStudio/2.0-flash", "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent", "gemini-2.0-flash")
+                  )
+                  val ordered = if (apiKey.startsWith("AQ.")) {
+                      vertexTargets + studioTargets
+                  } else {
+                      studioTargets + vertexTargets
+                  }
+                  val cached = cachedTarget
+                  return if (cached != null && cachedKey == apiKey) {
+                      listOf(cached) + ordered.filter { it.urlBase != cached.urlBase }
+                  } else {
+                      ordered
+                  }
+              }
+
+              fun testApiKey(rawKey: String): Pair<Boolean, String> {
+                  val apiKey = BotConfig.sanitizeKey(rawKey)
+                  if (apiKey.length < 16) return false to "Key bahut chhoti hai! Sahi API key paste karo."
+
+                  val targets = buildTargetsForKey(apiKey)
+                  var lastErr = "Network error"
+                  for (t in targets) {
+                      val (ok, info) = sendRawRequest(
+                          target = t,
+                          apiKey = apiKey,
+                          prompt = "Reply with JSON: {\"ok\":true}",
+                          base64Img = null,
+                          maxTokens = 64
+                      )
+                      if (ok) {
+                          cachedKey = apiKey
+                          cachedTarget = t
+                          return true to "WORKING! (${t.label})"
+                      }
+                      lastErr = "${t.label} -> $info"
+                  }
+                  return false to "Key fail hui: $lastErr"
+              }
 
               fun analyzeScreenAndThink(
                   bmp: Bitmap,
                   modeHint: String,
                   extraContext: String
-              ): AiActionPlan? {
-                  val apiKey = BotConfig.geminiApiKey.trim()
-                  if (apiKey.length < 15) return null
+              ): AiCallResult {
+                  val apiKey = BotConfig.sanitizeKey(BotConfig.geminiApiKey)
+                  if (apiKey.length < 16) return AiCallResult(null, "No API key")
 
-                  val base64Jpeg = encodeBitmapToBase64Jpeg(bmp) ?: return null
+                  val base64Jpeg = encodeBitmapToBase64Jpeg(bmp)
+                      ?: return AiCallResult(null, "Img encode err")
 
                   val prompt = buildString {
-                      append("You are an intelligent human-like Android gaming agent controlling Ludo Royal.\n")
+                      append("You are a smart human-like Android gaming agent playing Ludo Royal.\n")
                       append("USER GOAL: ${BotConfig.userGoalCommand}\n")
-                      append("CURRENT CONTEXT: $extraContext\n")
+                      append("CONTEXT: $extraContext\n")
                       append("SITUATION: $modeHint\n\n")
-                      append("THINK LIKE A SMART HUMAN AND DECIDE THE SINGLE BEST NEXT ACTION:\n")
-                      append("1. POPUPS / ADS / BONUSES / OFFERS / DAILY REWARDS / EVENTS / VIP / NETWORK DIALOGS:\n")
+                      append("DECIDE THE SINGLE BEST NEXT ACTION:\n")
+                      append("1. POPUPS / ADS / BONUSES / OFFERS / DAILY REWARDS / EVENTS / VIP / DIALOGS:\n")
                       append("   - Find the exact close 'X' button, 'Cancel', 'Later', 'Skip', 'Claim', 'Collect', 'OK', or 'Confirm' button and TAP it.\n")
-                      append("   - If a popup has no visible X button, return action BACK.\n")
+                      append("   - If no visible close button, return action BACK.\n")
                       append("2. LUDO ROYAL MAIN LOBBY:\n")
-                      append("   - Tap 'PLAY ONLINE' (yellow button on left).\n")
+                      append("   - Tap 'PLAY ONLINE' (yellow card on left).\n")
                       append("3. ONLINE SETUP SCREEN:\n")
                       append("   - Ensure CLASSIC tab and 2P are selected.\n")
-                      append("   - Look at GAME ENTRY coin amount. Target is ${BotConfig.entryBetAmount}.\n")
-                      append("   - If shown amount is HIGHER than ${BotConfig.entryBetAmount} (e.g. 2000 or 1000), tap the '-' MINUS button.\n")
-                      append("   - If shown amount is LOWER than ${BotConfig.entryBetAmount}, tap '+' PLUS button.\n")
-                      append("   - Once amount equals ${BotConfig.entryBetAmount}, tap the yellow START button.\n")
+                      append("   - Check GAME ENTRY coins. Target is ${BotConfig.entryBetAmount}.\n")
+                      append("   - If higher than ${BotConfig.entryBetAmount} (e.g. 2000 or 1000), tap '-' MINUS button.\n")
+                      append("   - If lower than ${BotConfig.entryBetAmount}, tap '+' PLUS button.\n")
+                      append("   - If equal to ${BotConfig.entryBetAmount}, tap yellow START button.\n")
                       append("4. GAMEPLAY BOARD (if asked for token move):\n")
                       append("   - Bottom-Left corner is ALWAYS our player.\n")
-                      append("   - NEVER sacrifice a token into an opponent's 1..6 range when a safe move exists.\n")
+                      append("   - NEVER walk into an opponent's 1..6 kill range when a safe move exists.\n")
                       append("   - On dice 6, open locked yard tokens first until all 4 are open.\n")
-                      append("   - Tap the exact center of the best movable/glowing token of our color (or dice if it's roll turn).\n")
+                      append("   - Tap the exact center of the best movable/glowing token of our color (or dice if roll turn).\n")
                       append("5. LOADING / MATCHMAKING / OPPONENT TURN:\n")
                       append("   - Return action WAIT.\n\n")
-                      append("COORDINATES: x is 0.0 (left edge) to 1.0 (right edge). y is 0.0 (top edge) to 1.0 (bottom edge).\n")
-                      append("Reply ONLY with strict JSON object: {\"thought\":\"short Hindi/Hinglish reason max 6 words\",\"action\":\"TAP|BACK|HOME|WAIT\",\"x\":0.5,\"y\":0.5}")
+                      append("COORDINATES: x in [0.0..1.0] (left->right), y in [0.0..1.0] (top->bottom).\n")
+                      append("Reply ONLY with strict JSON: {\"thought\":\"short Hinglish max 6 words\",\"action\":\"TAP|BACK|HOME|WAIT\",\"x\":0.5,\"y\":0.5}")
                   }
 
-                  for (model in models) {
-                      val plan = callGemini(model, apiKey, prompt, base64Jpeg)
-                      if (plan != null) return plan
+                  val targets = buildTargetsForKey(apiKey)
+                  var lastErr = "No response"
+
+                  for (t in targets) {
+                      val (ok, respOrErr) = sendRawRequest(
+                          target = t,
+                          apiKey = apiKey,
+                          prompt = prompt,
+                          base64Img = base64Jpeg,
+                          maxTokens = 320
+                      )
+                      if (ok) {
+                          val plan = parsePlanJson(respOrErr)
+                          if (plan != null) {
+                              cachedKey = apiKey
+                              cachedTarget = t
+                              return AiCallResult(plan, null)
+                          }
+                          lastErr = "JSON parse err"
+                      } else {
+                          lastErr = respOrErr
+                      }
                   }
-                  return null
+                  return AiCallResult(null, lastErr)
               }
 
               private fun encodeBitmapToBase64Jpeg(src: Bitmap): String? {
@@ -445,66 +533,102 @@ jobs:
                   }
               }
 
-              private fun callGemini(model: String, apiKey: String, prompt: String, base64Img: String): AiActionPlan? {
+              private fun sendRawRequest(
+                  target: EndpointTarget,
+                  apiKey: String,
+                  prompt: String,
+                  base64Img: String?,
+                  maxTokens: Int
+              ): Pair<Boolean, String> {
                   var conn: HttpURLConnection? = null
                   return try {
-                      val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
+                      val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
+                      val url = URL("${target.urlBase}?key=$encodedKey")
                       conn = (url.openConnection() as HttpURLConnection).apply {
                           requestMethod = "POST"
                           connectTimeout = 7000
-                          readTimeout = 10000
+                          readTimeout = 11000
                           doOutput = true
                           setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                       }
 
-                      val inlineData = JSONObject()
-                          .put("mime_type", "image/jpeg")
-                          .put("data", base64Img)
+                      val parts = JSONArray().put(JSONObject().put("text", prompt))
+                      if (base64Img != null) {
+                          val inlineData = JSONObject()
+                              .put("mimeType", "image/jpeg")
+                              .put("data", base64Img)
+                          parts.put(JSONObject().put("inlineData", inlineData))
+                      }
 
-                      val parts = JSONArray()
-                          .put(JSONObject().put("text", prompt))
-                          .put(JSONObject().put("inline_data", inlineData))
+                      val contentObj = JSONObject()
+                          .put("role", "user")
+                          .put("parts", parts)
+
+                      val genConfig = JSONObject()
+                          .put("temperature", 0.15)
+                          .put("maxOutputTokens", maxTokens)
+                          .put("responseMimeType", "application/json")
+
+                      // Disable slow reasoning token burn on Gemini 2.5 Flash so JSON never truncates!
+                      if (target.model.contains("2.5")) {
+                          genConfig.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                      }
 
                       val body = JSONObject()
-                          .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
-                          .put(
-                              "generationConfig",
-                              JSONObject()
-                                  .put("temperature", 0.15)
-                                  .put("maxOutputTokens", 180)
-                                  .put("responseMimeType", "application/json")
-                          )
+                          .put("contents", JSONArray().put(contentObj))
+                          .put("generationConfig", genConfig)
 
                       conn.outputStream.use { os ->
                           os.write(body.toString().toByteArray(Charsets.UTF_8))
                       }
 
-                      if (conn.responseCode !in 200..299) return null
+                      val code = conn.responseCode
+                      if (code !in 200..299) {
+                          val errStream = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+                          val shortMsg = extractErrorMessage(errStream)
+                          return false to "HTTP $code${if (shortMsg.isNotEmpty()) ": $shortMsg" else ""}"
+                      }
 
                       val respText = conn.inputStream.bufferedReader().use { it.readText() }
                       val root = JSONObject(respText)
-                      val candidates = root.optJSONArray("candidates") ?: return null
-                      if (candidates.length() == 0) return null
+                      val candidates = root.optJSONArray("candidates") ?: return false to "Empty candidates"
+                      if (candidates.length() == 0) return false to "0 candidates"
 
-                      val content = candidates.getJSONObject(0).optJSONObject("content") ?: return null
-                      val respParts = content.optJSONArray("parts") ?: return null
-                      if (respParts.length() == 0) return null
+                      val content = candidates.getJSONObject(0).optJSONObject("content") ?: return false to "No content"
+                      val respParts = content.optJSONArray("parts") ?: return false to "No parts"
+                      if (respParts.length() == 0) return false to "0 parts"
 
-                      val rawJson = respParts.getJSONObject(0).optString("text", "").trim()
+                      val rawText = respParts.getJSONObject(0).optString("text", "").trim()
+                      true to rawText
+                  } catch (e: Exception) {
+                      false to (e.javaClass.simpleName + ": " + (e.message ?: "err").take(35))
+                  } finally {
+                      conn?.disconnect()
+                  }
+              }
+
+              private fun extractErrorMessage(errJson: String): String {
+                  return try {
+                      val obj = JSONObject(errJson)
+                      obj.optJSONObject("error")?.optString("message", "")?.take(55) ?: ""
+                  } catch (_: Exception) {
+                      errJson.take(40)
+                  }
+              }
+
+              private fun parsePlanJson(rawJson: String): AiActionPlan? {
+                  return try {
                       val start = rawJson.indexOf('{')
                       val end = rawJson.lastIndexOf('}')
                       if (start < 0 || end <= start) return null
-
                       val obj = JSONObject(rawJson.substring(start, end + 1))
                       val thought = obj.optString("thought", "Soch raha hoon").take(42)
                       val action = obj.optString("action", "WAIT").uppercase()
                       val x = obj.optDouble("x", 0.5).toFloat().coerceIn(0.02f, 0.98f)
                       val y = obj.optDouble("y", 0.5).toFloat().coerceIn(0.02f, 0.98f)
                       AiActionPlan(thought, action, x, y)
-                  } catch (e: Exception) {
+                  } catch (_: Exception) {
                       null
-                  } finally {
-                      conn?.disconnect()
                   }
               }
           }
@@ -583,7 +707,6 @@ jobs:
                   performGlobalAction(GLOBAL_ACTION_BACK)
               }
 
-              // Offline Popup Dismisser via Accessibility View Tree (if native dialog appears)
               fun tapDismissTextIfVisible(): String? {
                   val root = rootInActiveWindow ?: return null
                   val dismissWords = listOf(
@@ -643,7 +766,7 @@ jobs:
           )
 
           data class PulsingToken(
-              val kind: String, // "TRACK", "HOME", "YARD"
+              val kind: String,
               val index: Int,
               val x: Float,
               val y: Float,
@@ -807,10 +930,6 @@ jobs:
                   return bestC
               }
 
-              // =========================================================================
-              // PULSE / BOUNCE MOVABLE-TOKEN DETECTOR (Fixes "Token Nahi Chalta" 100%!)
-              // Compares 2 frames 200ms apart to find which tokens are actively pulsing/glowing
-              // =========================================================================
               fun findPulsingTokens(bmp1: Bitmap, bmp2: Bitmap, b: BoardBounds): List<PulsingToken> {
                   if (bmp1.width != bmp2.width || bmp1.height != bmp2.height) return emptyList()
                   val cell = b.size / 15f
@@ -836,42 +955,31 @@ jobs:
                       return if (cnt > 0) diffSum / cnt else 0.0
                   }
 
-                  // 1. Track cells
                   for (idx in mainTrack.indices) {
                       val (fx, fy) = trackCellCenter(b, idx)
                       val m = regionMotion(fx.toInt(), fy.toInt())
-                      if (m > 11.5) {
-                          results.add(PulsingToken("TRACK", idx, fx, fy, m))
-                      }
+                      if (m > 11.5) results.add(PulsingToken("TRACK", idx, fx, fy, m))
                   }
-                  // 2. Home stretch cells
                   for (i in bottomLeftHomeStretch.indices) {
                       val (fx, fy) = homeCellCenter(b, i)
                       val m = regionMotion(fx.toInt(), fy.toInt())
-                      if (m > 11.5) {
-                          results.add(PulsingToken("HOME", i, fx, fy, m))
-                      }
+                      if (m > 11.5) results.add(PulsingToken("HOME", i, fx, fy, m))
                   }
-                  // 3. Bottom-Left Yard slots
                   val mySlots = yardSlotsByStart[PLAYER_START_INDEX] ?: emptyList()
                   for (i in mySlots.indices) {
                       val (r, c) = mySlots[i]
                       val fx = b.left + c * cell
                       val fy = b.top + r * cell
                       val m = regionMotion(fx.toInt(), fy.toInt())
-                      if (m > 11.5) {
-                          results.add(PulsingToken("YARD", i, fx, fy, m))
-                      }
+                      if (m > 11.5) results.add(PulsingToken("YARD", i, fx, fy, m))
                   }
                   return results.sortedByDescending { it.motionScore }
               }
 
-              // Offline visual popup 'X' corner hunter (looks for bright red/orange/yellow X button in upper-right popup zone)
               fun detectOfflinePopupCloseX(bmp: Bitmap): Pair<Float, Float>? {
                   val w = bmp.width
                   val h = bmp.height
                   val hsv = FloatArray(3)
-                  // Common Ludo Royal popup close-X positions (top-right of modal dialogs)
                   val probePoints = listOf(
                       0.90f to 0.16f,
                       0.88f to 0.21f,
@@ -1361,7 +1469,6 @@ jobs:
                   val activeEnemySpawns: Set<Int>
               )
 
-              // Picks the smartest move strictly from actively pulsing tokens (Zero-Stall Fallback!)
               fun chooseBestAmongPulsing(
                   state: BoardState,
                   roll: Int,
@@ -1371,7 +1478,6 @@ jobs:
                   val effectiveRoll = if (roll in 1..6) roll else 4
                   val allRanked = chooseRankedMoves(state, effectiveRoll)
 
-                  // Prefer a ranked decision whose coordinates match a pulsing token!
                   val cellTol = (state.bounds.size / 15f) * 0.85f
                   for (dec in allRanked) {
                       val matched = pulsing.any { p ->
@@ -1382,7 +1488,6 @@ jobs:
                       }
                   }
 
-                  // If a pulsing token was hidden under an enemy or stacked, prefer Yard on 6, else Home, else Track
                   val yardPulse = pulsing.firstOrNull { it.kind == "YARD" }
                   if (yardPulse != null && (roll == 6 || state.myTrackTokens.isEmpty())) {
                       return MoveDecision(yardPulse.x, yardPulse.y, 1, 5000.0, "P·Open", "Pulsing yard khola")
@@ -1763,10 +1868,11 @@ jobs:
               private val aiExecutor = Executors.newSingleThreadExecutor()
               private val aiBusy = AtomicBoolean(false)
               private var lastAiCallAtMs = 0L
+              private var consecutiveAiErrors = 0
+              private var aiCooldownUntilMs = 0L
 
               private var detectedColor = BoardVision.COLOR_NONE
 
-              // Zero-Stall Move & Pulse State
               private var waitingForMoveAfterRoll = false
               private var rollSentAtMs = 0L
               private var zeroRollStreak = 0
@@ -1780,7 +1886,6 @@ jobs:
               private var statusLabel = "OFF"
               private var thoughtText = "Ready"
 
-              // Auto Lobby / Online Setup / Batch State
               private var waitingToLaunchNextIcon = false
               private var minusTapsOnSetup = 0
               private var setupSelected2P = false
@@ -1849,12 +1954,12 @@ jobs:
                   val channelId = "ludo_bot_channel"
                   val nm = getSystemService(NotificationManager::class.java)
                   if (nm.getNotificationChannel(channelId) == null) {
-                      val ch = NotificationChannel(channelId, "Ludo Thinking AI v11", NotificationManager.IMPORTANCE_LOW)
+                      val ch = NotificationChannel(channelId, "Ludo Thinking AI v12", NotificationManager.IMPORTANCE_LOW)
                       nm.createNotificationChannel(ch)
                   }
                   val notif = Notification.Builder(this, channelId)
-                      .setContentTitle("Ludo Thinking AI v11")
-                      .setContentText("Hybrid Vision Thinking + Popup Hunter + Pulse Move active")
+                      .setContentTitle("Ludo Thinking AI v12")
+                      .setContentText("AQ Vertex + AIza Hybrid Brain active")
                       .setSmallIcon(R.drawable.ic_bot)
                       .build()
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -2070,6 +2175,8 @@ jobs:
                       setupSelected2P = false
                       idleTicks = 0
                       unknownScreenTicks = 0
+                      consecutiveAiErrors = 0
+                      aiCooldownUntilMs = 0L
                       nullFrames = 0
                       clearPulseBitmap()
 
@@ -2082,7 +2189,7 @@ jobs:
                       bmp?.recycle()
                       waitingToLaunchNextIcon = BotConfig.batchMode && !inApp
                       statusLabel = if (waitingToLaunchNextIcon) "APP#${currentSlotNumber()}" else "SCAN"
-                      thoughtText = if (BotConfig.hasApiKey()) "AI Brain Ready" else "Local Brain Ready"
+                      thoughtText = if (BotConfig.hasApiKey()) "AI Brain Active" else "Offline Brain Active"
                   } else {
                       BotConfig.isRunning = false
                       waitingToLaunchNextIcon = false
@@ -2123,28 +2230,36 @@ jobs:
                   prevPulseBitmap = null
               }
 
-              // Dispatches real Gemini Vision AI thinking on background thread (non-blocking)
+              private fun canUseAiNow(now: Long): Boolean {
+                  return BotConfig.enableAiVisionBrain &&
+                      BotConfig.hasApiKey() &&
+                      now >= aiCooldownUntilMs &&
+                      (now - lastAiCallAtMs) >= 2600L
+              }
+
               private fun dispatchAiThinking(
                   acc: LudoAccessibilityService,
                   bmp: Bitmap,
                   modeHint: String,
-                  extraContext: String
-              ) {
+                  extraContext: String,
+                  onFallbackOffline: (() -> Unit)? = null
+              ): Boolean {
                   val now = SystemClock.elapsedRealtime()
-                  if (!BotConfig.enableAiVisionBrain || !BotConfig.hasApiKey()) return
-                  if (now - lastAiCallAtMs < 2800L) return
-                  if (!aiBusy.compareAndSet(false, true)) return
+                  if (!canUseAiNow(now)) return false
+                  if (!aiBusy.compareAndSet(false, true)) return false
 
                   lastAiCallAtMs = now
                   val copyBmp = bmp.copy(Bitmap.Config.ARGB_8888, false)
                   statusLabel = "AI·THINK"
-                  thoughtText = "Screen dekh ke soch raha hoon..."
+                  thoughtText = "AI screen dekh raha hai..."
                   updateButtonUI()
 
                   aiExecutor.execute {
                       try {
-                          val plan = AiThinkingEngine.analyzeScreenAndThink(copyBmp, modeHint, extraContext)
+                          val res = AiThinkingEngine.analyzeScreenAndThink(copyBmp, modeHint, extraContext)
+                          val plan = res.plan
                           if (plan != null && BotConfig.isRunning) {
+                              consecutiveAiErrors = 0
                               handler.post {
                                   thoughtText = "AI: ${plan.thought}"
                                   when (plan.action) {
@@ -2166,12 +2281,26 @@ jobs:
                                   }
                                   updateButtonUI()
                               }
+                          } else {
+                              consecutiveAiErrors++
+                              if (consecutiveAiErrors >= 2) {
+                                  // Pause AI for 25s and smoothly run Offline Brain so bot NEVER freezes!
+                                  aiCooldownUntilMs = SystemClock.elapsedRealtime() + 25_000L
+                                  consecutiveAiErrors = 0
+                              }
+                              handler.post {
+                                  statusLabel = "OFFLINE"
+                                  thoughtText = "AI Err (${(res.errorMsg ?: "fail").take(26)}) -> Offline"
+                                  updateButtonUI()
+                                  if (BotConfig.isRunning) onFallbackOffline?.invoke()
+                              }
                           }
                       } finally {
                           copyBmp.recycle()
                           aiBusy.set(false)
                       }
                   }
+                  return true
               }
 
               private fun captureBitmap(): Bitmap? {
@@ -2366,14 +2495,14 @@ jobs:
 
                           unknownScreenTicks++
 
-                          // Step A: If Real Gemini Vision AI Brain is configured, THINK & CLEAR ANY POPUP!
-                          if (unknownScreenTicks >= 2 && BotConfig.enableAiVisionBrain && BotConfig.hasApiKey()) {
-                              val ctx = "App #${currentSlotNumber()} (${BotConfig.batchCurrentOffset + 1}/${BotConfig.batchAppCount}), Wins ${BotConfig.winsCount}/${BotConfig.targetWins}, Target Entry ${BotConfig.entryBetAmount}"
-                              dispatchAiThinking(acc, bmp, "UNKNOWN_SCREEN_OR_POPUP", ctx)
-                              return 1800L
+                          // Step A: Hybrid AI Thinking on Popups / Unknown Screens (with instant offline fallback!)
+                          if (unknownScreenTicks >= 2 && canUseAiNow(now)) {
+                              val ctx = "App #${currentSlotNumber()} (${BotConfig.batchCurrentOffset + 1}/${BotConfig.batchAppCount}), Wins ${BotConfig.winsCount}/${BotConfig.targetWins}, Entry ${BotConfig.entryBetAmount}"
+                              val dispatched = dispatchAiThinking(acc, bmp, "UNKNOWN_SCREEN_OR_POPUP", ctx)
+                              if (dispatched) return 1800L
                           }
 
-                          // Step B: Offline Popup Hunter (Accessibility text -> Corner X -> Safe BACK)
+                          // Step B: Offline Popup Hunter (Always runs if AI is on cooldown or OFF!)
                           if (unknownScreenTicks >= 2) {
                               val dismissed = acc.tapDismissTextIfVisible()
                               if (dismissed != null) {
@@ -2437,12 +2566,11 @@ jobs:
                           return nextHumanDelayMs(justRolled = true, madeMove = false)
                       }
 
-                      // 6. Zero-Stall 3-Layer Move Phase (Local Brain -> Pulse Detector -> Gemini AI Brain!)
+                      // 6. Zero-Stall 3-Layer Move Phase (Local Expectiminimax -> Pulse Detector -> AI Rescue!)
                       val elapsedSinceRoll = now - rollSentAtMs
                       if (waitingForMoveAfterRoll && elapsedSinceRoll in 800L..9000L) {
                           val roll = BoardVision.readDiceRollRobust(bmp, diceX, diceY)
 
-                          // Check if Dice returned to idle Crown (confirm twice)
                           if (roll == 0) {
                               zeroRollStreak++
                               if (zeroRollStreak >= 2 && elapsedSinceRoll > 1800L) {
@@ -2460,7 +2588,6 @@ jobs:
                           val state = BoardVision.parseBoardState(bmp, bounds, detectedColor)
                           val curSignature = "${state.myTrackTokens}|${state.myHomeTokens}|${state.myYardCoords.size}"
 
-                          // Previous tap ALREADY moved a token -> Done!
                           if (moveAttemptIndex > 0 && curSignature != lastTokenSignature) {
                               waitingForMoveAfterRoll = false
                               clearPulseBitmap()
@@ -2470,36 +2597,38 @@ jobs:
                               return nextHumanDelayMs(justRolled = false, madeMove = false)
                           }
 
-                          // LAYER 1: Fast Local 5-Tier Expectiminimax Brain (on first attempt when roll is clearly 1..6)
+                          // LAYER 1: Fast Local 5-Tier Expectiminimax Brain (or optional AI Move Thinking with fallback)
                           if (moveAttemptIndex == 0 && roll in 1..6) {
                               val ranked = LudoApexBrain.chooseRankedMoves(state, roll)
-                              // Optional Full AI Move Thinking if user turned it ON and there are multiple choices
-                              if (BotConfig.enableAiMoveThinking && BotConfig.hasApiKey() && ranked.size >= 2) {
-                                  moveAttemptIndex++
-                                  lastTokenSignature = curSignature
-                                  dispatchAiThinking(
-                                      acc, bmp, "CHOOSE_BEST_LUDO_MOVE",
-                                      "Our color is $cTag (Bottom-Left). Dice rolled $roll. Pick best safe token to tap."
-                                  )
-                                  return 1600L
-                              }
                               if (ranked.isNotEmpty()) {
-                                  val pick = ranked[0]
+                                  val bestLocal = ranked[0]
+                                  if (BotConfig.enableAiMoveThinking && canUseAiNow(now) && ranked.size >= 2) {
+                                      moveAttemptIndex++
+                                      lastTokenSignature = curSignature
+                                      val sent = dispatchAiThinking(
+                                          acc, bmp, "CHOOSE_BEST_LUDO_MOVE",
+                                          "Our color is $cTag (Bottom-Left). Dice rolled $roll. Pick best safe token to tap."
+                                      ) {
+                                          // Instant offline fallback if AI errors!
+                                          acc.humanTap(bestLocal.x * scaleFactor, bestLocal.y * scaleFactor, spreadPx = 5f)
+                                      }
+                                      if (sent) return 1500L
+                                  }
+
                                   lastTokenSignature = curSignature
                                   moveAttemptIndex++
-                                  statusLabel = "$cTag·$roll·${pick.tag}"
-                                  thoughtText = pick.explanation
+                                  statusLabel = "$cTag·$roll·${bestLocal.tag}"
+                                  thoughtText = bestLocal.explanation
                                   updateButtonUI()
-                                  // Save current frame so if this tap doesn't move, next frame triggers Pulse Detector!
                                   clearPulseBitmap()
                                   prevPulseBitmap = bmp
                                   keepBmpForPulse = true
-                                  acc.humanTap(pick.x * scaleFactor, pick.y * scaleFactor, spreadPx = 5f)
+                                  acc.humanTap(bestLocal.x * scaleFactor, bestLocal.y * scaleFactor, spreadPx = 5f)
                                   return nextHumanDelayMs(justRolled = false, madeMove = true)
                               }
                           }
 
-                          // LAYER 2: PULSE / BOUNCE MOVABLE-TOKEN DETECTOR (Solves "token nahi chalta" 100%!)
+                          // LAYER 2: PULSE / BOUNCE MOVABLE-TOKEN DETECTOR (100% Offline Zero-Stall!)
                           val prev = prevPulseBitmap
                           if (prev == null) {
                               prevPulseBitmap = bmp
@@ -2523,17 +2652,16 @@ jobs:
                               }
                           }
 
-                          // LAYER 3: REAL GEMINI AI STUCK-MOVE RECOVERY (If still stuck > 3.2s!)
-                          if (elapsedSinceRoll > 3200L && BotConfig.enableAiVisionBrain && BotConfig.hasApiKey()) {
+                          // LAYER 3: AI STUCK-MOVE RECOVERY
+                          if (elapsedSinceRoll > 3200L && canUseAiNow(now)) {
                               moveAttemptIndex++
-                              dispatchAiThinking(
+                              val sent = dispatchAiThinking(
                                   acc, bmp, "STUCK_ON_TOKEN_MOVE",
                                   "Our color is $cTag (Bottom-Left). Dice rolled $roll. Tap the glowing/movable token of our color."
                               )
-                              return 1800L
+                              if (sent) return 1700L
                           }
 
-                          // Final fallback: try remaining ranked candidates
                           if (roll in 1..6) {
                               val ranked = LudoApexBrain.chooseRankedMoves(state, roll)
                               if (ranked.isNotEmpty() && moveAttemptIndex < ranked.size.coerceAtMost(4)) {
@@ -2551,7 +2679,7 @@ jobs:
                           return 380L
                       }
 
-                      // 7. Opponent Turn (with Stuck-Token safety check!)
+                      // 7. Opponent Turn
                       waitingForMoveAfterRoll = false
                       clearPulseBitmap()
                       idleTicks++
@@ -2559,12 +2687,13 @@ jobs:
                       thoughtText = "Opponent ki baari..."
                       updateButtonUI()
 
-                      // If stuck on board without rolling for ~10s, check if AI sees a popup/stuck move or nudge dice
                       if (idleTicks >= 11) {
                           idleTicks = 0
-                          if (BotConfig.enableAiVisionBrain && BotConfig.hasApiKey()) {
-                              dispatchAiThinking(acc, bmp, "BOARD_STUCK_10S", "Our color is $cTag (Bottom-Left). Check if a popup, dice, or movable token needs a tap.")
-                              return 1800L
+                          if (canUseAiNow(now)) {
+                              dispatchAiThinking(acc, bmp, "BOARD_STUCK_10S", "Our color is $cTag (Bottom-Left). Check if a popup, dice, or movable token needs a tap.") {
+                                  acc.humanTap(diceX * scaleFactor, diceY * scaleFactor, spreadPx = 11f)
+                              }
+                              return 1700L
                           } else {
                               acc.humanTap(diceX * scaleFactor, diceY * scaleFactor, spreadPx = 11f)
                           }
@@ -2614,8 +2743,11 @@ jobs:
           import androidx.activity.result.contract.ActivityResultContracts
           import androidx.appcompat.app.AppCompatActivity
           import androidx.core.app.ActivityCompat
+          import java.util.concurrent.Executors
 
           class MainActivity : AppCompatActivity() {
+
+              private val testExecutor = Executors.newSingleThreadExecutor()
 
               private val projectionLauncher = registerForActivityResult(
                   ActivityResultContracts.StartActivityForResult()
@@ -2627,7 +2759,7 @@ jobs:
                           putExtra("data", result.data)
                       }
                       startForegroundService(intent)
-                      Toast.makeText(this, "Ludo Thinking AI v11 Ready! Home Screen ya Game me button tap karo.", Toast.LENGTH_LONG).show()
+                      Toast.makeText(this, "Ludo Thinking AI v12 Ready! Home Screen ya Game me ▶ tap karo.", Toast.LENGTH_LONG).show()
                       moveTaskToBack(true)
                   } else {
                       Toast.makeText(this, "Screen capture me 'Entire Screen' allow karo.", Toast.LENGTH_SHORT).show()
@@ -2668,25 +2800,54 @@ jobs:
                   }
 
                   root.addView(TextView(this).apply {
-                      text = "Ludo Thinking AI v11"
+                      text = "Ludo Thinking AI v12"
                       setTextColor(Color.parseColor("#00E676"))
                       textSize = 22f
                       setPadding(0, 0, 0, 4)
                   })
 
                   root.addView(TextView(this).apply {
-                      text = "Real Vision AI Thinking • Auto Popup X • Pulse Move Fix • 500 Batch"
+                      text = "AQ. Vertex & AIza Key Support • Live Key Test • Zero-Freeze Fallback"
                       setTextColor(Color.parseColor("#80CBC4"))
                       textSize = 12.5f
                       setPadding(0, 0, 0, 14)
                   })
 
-                  // === REAL HUMAN-LIKE THINKING BRAIN (GEMINI API KEY) ===
-                  root.addView(label("Gemini API Key (Asli Human-like Thinking + Popup hatane ke liye):"))
+                  // === DUAL-COMPATIBLE API KEY INPUT + LIVE TESTER ===
+                  root.addView(label("Gemini / Vertex API Key (AQ. aur AIza dono chalenge):"))
                   val apiKeyInput = boxInput(BotConfig.geminiApiKey, numeric = false).apply {
-                      hint = "AIzaSy... (Google AI Studio free key paste karo)"
+                      hint = "AQ.Ab8... ya AIzaSy... paste karo"
                   }
                   root.addView(apiKeyInput)
+
+                  val keyStatusView = TextView(this).apply {
+                      text = if (BotConfig.hasApiKey()) "Saved key ready (${BotConfig.geminiApiKey.take(6)}...)" else "Key paste karke TEST API KEY dabao"
+                      setTextColor(Color.parseColor("#FFD54F"))
+                      textSize = 12.5f
+                      setPadding(0, 8, 0, 6)
+                  }
+
+                  root.addView(Button(this).apply {
+                      text = "TEST API KEY"
+                      setBackgroundColor(Color.parseColor("#00897B"))
+                      setTextColor(Color.WHITE)
+                      setOnClickListener {
+                          val cleaned = BotConfig.sanitizeKey(apiKeyInput.text.toString())
+                          apiKeyInput.setText(cleaned)
+                          BotConfig.geminiApiKey = cleaned
+                          BotConfig.save(this@MainActivity)
+                          keyStatusView.text = "Testing key..."
+                          keyStatusView.setTextColor(Color.parseColor("#80CBC4"))
+                          testExecutor.execute {
+                              val (ok, msg) = AiThinkingEngine.testApiKey(cleaned)
+                              runOnUiThread {
+                                  keyStatusView.text = if (ok) "OK: $msg" else "FAIL: $msg"
+                                  keyStatusView.setTextColor(if (ok) Color.parseColor("#00E676") else Color.parseColor("#FF5252"))
+                              }
+                          }
+                      }
+                  })
+                  root.addView(keyStatusView)
 
                   val aiVisionCheck = CheckBox(this).apply {
                       text = "Real AI Vision Thinking ON (Popups, Offers, Unknown Screens & Stuck Fix)"
@@ -2698,7 +2859,7 @@ jobs:
                   root.addView(aiVisionCheck)
 
                   val aiMoveCheck = CheckBox(this).apply {
-                      text = "Full AI Thinking on Multi-Token Moves (Thoda slow, par AI soch kar chalega)"
+                      text = "Full AI Thinking on Multi-Token Moves (OFF rakho = Fast + Zero-Kill)"
                       isChecked = BotConfig.enableAiMoveThinking
                       setTextColor(Color.parseColor("#FFD54F"))
                       setPadding(0, 6, 0, 6)
@@ -2745,7 +2906,7 @@ jobs:
                           winsInput.setText(plan.winsPerApp.toString())
                           betInput.setText(plan.entryBet.toString())
                           planSummaryView.text = plan.summary
-                          BotConfig.geminiApiKey = apiKeyInput.text.toString().trim()
+                          BotConfig.geminiApiKey = BotConfig.sanitizeKey(apiKeyInput.text.toString())
                           BotConfig.save(this@MainActivity)
                           Toast.makeText(this@MainActivity, plan.summary, Toast.LENGTH_LONG).show()
                       }
@@ -2810,14 +2971,14 @@ jobs:
                   })
 
                   root.addView(Button(this).apply {
-                      text = "2. Enable Accessibility Service (Ludo Thinking AI v11)"
+                      text = "2. Enable Accessibility Service (Ludo Thinking AI v12)"
                       setOnClickListener {
                           startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                       }
                   })
 
                   root.addView(Button(this).apply {
-                      text = "3. START THINKING AI v11 BOT"
+                      text = "3. START THINKING AI v12 BOT"
                       setBackgroundColor(Color.parseColor("#00C853"))
                       setTextColor(Color.BLACK)
                       setPadding(0, 26, 0, 26)
@@ -2831,7 +2992,7 @@ jobs:
                               return@setOnClickListener
                           }
 
-                          BotConfig.geminiApiKey = apiKeyInput.text.toString().trim()
+                          BotConfig.geminiApiKey = BotConfig.sanitizeKey(apiKeyInput.text.toString())
                           BotConfig.enableAiVisionBrain = aiVisionCheck.isChecked
                           BotConfig.enableAiMoveThinking = aiMoveCheck.isChecked
                           if (cmdInput.text.toString().isNotBlank()) {
@@ -2856,6 +3017,11 @@ jobs:
                   setContentView(scroll)
               }
 
+              override fun onDestroy() {
+                  super.onDestroy()
+                  testExecutor.shutdownNow()
+              }
+
               private fun simpleSeek(onChange: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
                   override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) { onChange(progress) }
                   override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -2870,6 +3036,6 @@ jobs:
       - name: Upload Ready APK
         uses: actions/upload-artifact@v4
         with:
-          name: Ludo-Thinking-AI-v11-APK
+          name: Ludo-Thinking-AI-v12-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
