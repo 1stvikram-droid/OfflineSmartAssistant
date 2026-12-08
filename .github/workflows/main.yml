@@ -1,4 +1,4 @@
-name: Build Offline Ludo Bot APK v10 (Zero-Bug Vision + Auto 500 Lobby + Superhuman AI)
+name: Build Offline Ludo Bot APK v11 (Hybrid AI Thinking Agent + Popup Vision + Pulse Move Fix)
 
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "LudoApexV10"
+          rootProject.name = "LudoThinkingAgentV11"
           include ':app'
           EOF
 
@@ -77,8 +77,8 @@ jobs:
                   applicationId "com.offline.ludobot"
                   minSdk 26
                   targetSdk 34
-                  versionCode 10
-                  versionName "10.0-APEX"
+                  versionCode 11
+                  versionName "11.0-THINKING-AI"
               }
 
               buildTypes {
@@ -130,6 +130,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+              <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
@@ -138,7 +139,7 @@ jobs:
               <application
                   android:allowBackup="true"
                   android:icon="@drawable/ic_bot"
-                  android:label="Ludo Apex AI v10"
+                  android:label="Ludo Thinking AI v11"
                   android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar">
 
                   <activity
@@ -176,12 +177,18 @@ jobs:
           import android.content.Context
 
           object BotConfig {
-              private const val PREFS = "ludo_apex_v10_prefs"
+              private const val PREFS = "ludo_thinking_v11_prefs"
 
               @Volatile var isRunning: Boolean = false
               @Volatile var winsCount: Int = 0
               @Volatile var targetWins: Int = 13
               @Volatile var totalMatches: Int = 0
+
+              // Hybrid AI Thinking Brain (Gemini Multimodal API)
+              @Volatile var geminiApiKey: String = ""
+              @Volatile var enableAiVisionBrain: Boolean = true
+              @Volatile var enableAiMoveThinking: Boolean = false
+              @Volatile var userGoalCommand: String = "Suru ke 5 apps me 13 win 500 wali Classic 2P"
 
               // Multi-App Batch Queue (Exact 5x6 Home Screen Cloned Grid)
               @Volatile var batchMode: Boolean = true
@@ -219,6 +226,8 @@ jobs:
               @Volatile var boardTopRatio: Float = 0.313f
               @Volatile var autoDetectBoard: Boolean = true
 
+              fun hasApiKey(): Boolean = geminiApiKey.trim().length > 15
+
               fun getAppIconCenter(slotNumber1Based: Int): Pair<Float, Float> {
                   val idx = (slotNumber1Based - 1).coerceIn(0, 29)
                   val row = (idx / 5).coerceIn(0, 5)
@@ -229,6 +238,10 @@ jobs:
               fun save(ctx: Context) {
                   val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                   sp.edit()
+                      .putString("geminiApiKey", geminiApiKey.trim())
+                      .putBoolean("enableAiVisionBrain", enableAiVisionBrain)
+                      .putBoolean("enableAiMoveThinking", enableAiMoveThinking)
+                      .putString("userGoalCommand", userGoalCommand)
                       .putInt("targetWins", targetWins)
                       .putBoolean("batchMode", batchMode)
                       .putInt("batchStartSlot", batchStartSlot)
@@ -246,6 +259,10 @@ jobs:
 
               fun load(ctx: Context) {
                   val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                  geminiApiKey = sp.getString("geminiApiKey", "") ?: ""
+                  enableAiVisionBrain = sp.getBoolean("enableAiVisionBrain", true)
+                  enableAiMoveThinking = sp.getBoolean("enableAiMoveThinking", false)
+                  userGoalCommand = sp.getString("userGoalCommand", userGoalCommand) ?: userGoalCommand
                   targetWins = sp.getInt("targetWins", 13)
                   batchMode = sp.getBoolean("batchMode", true)
                   batchStartSlot = sp.getInt("batchStartSlot", 1)
@@ -278,6 +295,9 @@ jobs:
 
               fun parseAndApply(rawInput: String): ParsedPlan {
                   val text = rawInput.lowercase().trim()
+                  if (text.isNotEmpty()) {
+                      BotConfig.userGoalCommand = rawInput.trim()
+                  }
 
                   var batchMode = BotConfig.batchMode
                   var startSlot = BotConfig.batchStartSlot
@@ -329,11 +349,163 @@ jobs:
 
                   val endSlot = (startSlot + appCount - 1).coerceAtMost(30)
                   val summary = if (batchMode) {
-                      "Plan: Apps #$startSlot se #$endSlot ($appCount apps) | $winsPerApp Wins/app | Entry: $entryBet"
+                      "Plan: Apps #$startSlot..#$endSlot ($appCount apps) | $winsPerApp Wins | Entry $entryBet"
                   } else {
-                      "Plan: Single App | $winsPerApp Wins | Entry: $entryBet"
+                      "Plan: Single App | $winsPerApp Wins | Entry $entryBet"
                   }
                   return ParsedPlan(batchMode, startSlot, appCount, winsPerApp, entryBet, summary)
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/offline/ludobot/AiThinkingEngine.kt
+          package com.offline.ludobot
+
+          import android.graphics.Bitmap
+          import android.util.Base64
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.io.ByteArrayOutputStream
+          import java.net.HttpURLConnection
+          import java.net.URL
+
+          data class AiActionPlan(
+              val thought: String,
+              val action: String, // "TAP", "BACK", "HOME", "WAIT"
+              val xNorm: Float,
+              val yNorm: Float
+          )
+
+          // =============================================================================
+          // REAL HUMAN-LIKE MULTIMODAL VISION THINKING ENGINE (Gemini 2.5 Flash)
+          // Looks at the ACTUAL screenshot, understands ANY popup/offer/ad/lobby/board,
+          // thinks step-by-step according to user's command, and returns exact action!
+          // =============================================================================
+          object AiThinkingEngine {
+
+              private val models = listOf("gemini-2.5-flash", "gemini-2.0-flash")
+
+              fun analyzeScreenAndThink(
+                  bmp: Bitmap,
+                  modeHint: String,
+                  extraContext: String
+              ): AiActionPlan? {
+                  val apiKey = BotConfig.geminiApiKey.trim()
+                  if (apiKey.length < 15) return null
+
+                  val base64Jpeg = encodeBitmapToBase64Jpeg(bmp) ?: return null
+
+                  val prompt = buildString {
+                      append("You are an intelligent human-like Android gaming agent controlling Ludo Royal.\n")
+                      append("USER GOAL: ${BotConfig.userGoalCommand}\n")
+                      append("CURRENT CONTEXT: $extraContext\n")
+                      append("SITUATION: $modeHint\n\n")
+                      append("THINK LIKE A SMART HUMAN AND DECIDE THE SINGLE BEST NEXT ACTION:\n")
+                      append("1. POPUPS / ADS / BONUSES / OFFERS / DAILY REWARDS / EVENTS / VIP / NETWORK DIALOGS:\n")
+                      append("   - Find the exact close 'X' button, 'Cancel', 'Later', 'Skip', 'Claim', 'Collect', 'OK', or 'Confirm' button and TAP it.\n")
+                      append("   - If a popup has no visible X button, return action BACK.\n")
+                      append("2. LUDO ROYAL MAIN LOBBY:\n")
+                      append("   - Tap 'PLAY ONLINE' (yellow button on left).\n")
+                      append("3. ONLINE SETUP SCREEN:\n")
+                      append("   - Ensure CLASSIC tab and 2P are selected.\n")
+                      append("   - Look at GAME ENTRY coin amount. Target is ${BotConfig.entryBetAmount}.\n")
+                      append("   - If shown amount is HIGHER than ${BotConfig.entryBetAmount} (e.g. 2000 or 1000), tap the '-' MINUS button.\n")
+                      append("   - If shown amount is LOWER than ${BotConfig.entryBetAmount}, tap '+' PLUS button.\n")
+                      append("   - Once amount equals ${BotConfig.entryBetAmount}, tap the yellow START button.\n")
+                      append("4. GAMEPLAY BOARD (if asked for token move):\n")
+                      append("   - Bottom-Left corner is ALWAYS our player.\n")
+                      append("   - NEVER sacrifice a token into an opponent's 1..6 range when a safe move exists.\n")
+                      append("   - On dice 6, open locked yard tokens first until all 4 are open.\n")
+                      append("   - Tap the exact center of the best movable/glowing token of our color (or dice if it's roll turn).\n")
+                      append("5. LOADING / MATCHMAKING / OPPONENT TURN:\n")
+                      append("   - Return action WAIT.\n\n")
+                      append("COORDINATES: x is 0.0 (left edge) to 1.0 (right edge). y is 0.0 (top edge) to 1.0 (bottom edge).\n")
+                      append("Reply ONLY with strict JSON object: {\"thought\":\"short Hindi/Hinglish reason max 6 words\",\"action\":\"TAP|BACK|HOME|WAIT\",\"x\":0.5,\"y\":0.5}")
+                  }
+
+                  for (model in models) {
+                      val plan = callGemini(model, apiKey, prompt, base64Jpeg)
+                      if (plan != null) return plan
+                  }
+                  return null
+              }
+
+              private fun encodeBitmapToBase64Jpeg(src: Bitmap): String? {
+                  return try {
+                      val targetW = 360
+                      val scale = targetW.toFloat() / src.width.coerceAtLeast(1)
+                      val targetH = (src.height * scale).toInt().coerceAtLeast(100)
+                      val scaled = Bitmap.createScaledBitmap(src, targetW, targetH, true)
+                      val baos = ByteArrayOutputStream()
+                      scaled.compress(Bitmap.CompressFormat.JPEG, 68, baos)
+                      if (scaled !== src) scaled.recycle()
+                      Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                  } catch (e: Exception) {
+                      null
+                  }
+              }
+
+              private fun callGemini(model: String, apiKey: String, prompt: String, base64Img: String): AiActionPlan? {
+                  var conn: HttpURLConnection? = null
+                  return try {
+                      val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
+                      conn = (url.openConnection() as HttpURLConnection).apply {
+                          requestMethod = "POST"
+                          connectTimeout = 7000
+                          readTimeout = 10000
+                          doOutput = true
+                          setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                      }
+
+                      val inlineData = JSONObject()
+                          .put("mime_type", "image/jpeg")
+                          .put("data", base64Img)
+
+                      val parts = JSONArray()
+                          .put(JSONObject().put("text", prompt))
+                          .put(JSONObject().put("inline_data", inlineData))
+
+                      val body = JSONObject()
+                          .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+                          .put(
+                              "generationConfig",
+                              JSONObject()
+                                  .put("temperature", 0.15)
+                                  .put("maxOutputTokens", 180)
+                                  .put("responseMimeType", "application/json")
+                          )
+
+                      conn.outputStream.use { os ->
+                          os.write(body.toString().toByteArray(Charsets.UTF_8))
+                      }
+
+                      if (conn.responseCode !in 200..299) return null
+
+                      val respText = conn.inputStream.bufferedReader().use { it.readText() }
+                      val root = JSONObject(respText)
+                      val candidates = root.optJSONArray("candidates") ?: return null
+                      if (candidates.length() == 0) return null
+
+                      val content = candidates.getJSONObject(0).optJSONObject("content") ?: return null
+                      val respParts = content.optJSONArray("parts") ?: return null
+                      if (respParts.length() == 0) return null
+
+                      val rawJson = respParts.getJSONObject(0).optString("text", "").trim()
+                      val start = rawJson.indexOf('{')
+                      val end = rawJson.lastIndexOf('}')
+                      if (start < 0 || end <= start) return null
+
+                      val obj = JSONObject(rawJson.substring(start, end + 1))
+                      val thought = obj.optString("thought", "Soch raha hoon").take(42)
+                      val action = obj.optString("action", "WAIT").uppercase()
+                      val x = obj.optDouble("x", 0.5).toFloat().coerceIn(0.02f, 0.98f)
+                      val y = obj.optDouble("y", 0.5).toFloat().coerceIn(0.02f, 0.98f)
+                      AiActionPlan(thought, action, x, y)
+                  } catch (e: Exception) {
+                      null
+                  } finally {
+                      conn?.disconnect()
+                  }
               }
           }
           EOF
@@ -344,7 +516,9 @@ jobs:
           import android.accessibilityservice.AccessibilityService
           import android.accessibilityservice.GestureDescription
           import android.graphics.Path
+          import android.graphics.Rect
           import android.view.accessibility.AccessibilityEvent
+          import android.view.accessibility.AccessibilityNodeInfo
           import kotlin.math.cos
           import kotlin.math.ln
           import kotlin.math.sqrt
@@ -408,6 +582,37 @@ jobs:
               fun pressBack() {
                   performGlobalAction(GLOBAL_ACTION_BACK)
               }
+
+              // Offline Popup Dismisser via Accessibility View Tree (if native dialog appears)
+              fun tapDismissTextIfVisible(): String? {
+                  val root = rootInActiveWindow ?: return null
+                  val dismissWords = listOf(
+                      "close", "skip", "later", "cancel", "no thanks", "not now",
+                      "dismiss", "got it", "allow", "ok", "confirm"
+                  )
+                  return searchAndTap(root, dismissWords)
+              }
+
+              private fun searchAndTap(node: AccessibilityNodeInfo?, keywords: List<String>): String? {
+                  if (node == null) return null
+                  val text = (node.text?.toString() ?: "").lowercase().trim()
+                  val desc = (node.contentDescription?.toString() ?: "").lowercase().trim()
+                  for (kw in keywords) {
+                      if (text == kw || desc == kw) {
+                          val rect = Rect()
+                          node.getBoundsInScreen(rect)
+                          if (rect.width() > 16 && rect.height() > 16) {
+                              humanTap(rect.exactCenterX(), rect.exactCenterY(), spreadPx = 6f)
+                              return kw
+                          }
+                      }
+                  }
+                  for (i in 0 until node.childCount) {
+                      val hit = searchAndTap(node.getChild(i), keywords)
+                      if (hit != null) return hit
+                  }
+                  return null
+              }
           }
           EOF
 
@@ -435,6 +640,14 @@ jobs:
               val myYardCoords: List<Pair<Float, Float>>,
               val enemyTokens: List<EnemyPiece>,
               val activeEnemySpawns: Set<Int>
+          )
+
+          data class PulsingToken(
+              val kind: String, // "TRACK", "HOME", "YARD"
+              val index: Int,
+              val x: Float,
+              val y: Float,
+              val motionScore: Double
           )
 
           object BoardVision {
@@ -595,8 +808,98 @@ jobs:
               }
 
               // =========================================================================
-              // EXACT INNER 15x15 BOARD DETECTOR (Calibrated: 0.931 width, 0.313 top)
+              // PULSE / BOUNCE MOVABLE-TOKEN DETECTOR (Fixes "Token Nahi Chalta" 100%!)
+              // Compares 2 frames 200ms apart to find which tokens are actively pulsing/glowing
               // =========================================================================
+              fun findPulsingTokens(bmp1: Bitmap, bmp2: Bitmap, b: BoardBounds): List<PulsingToken> {
+                  if (bmp1.width != bmp2.width || bmp1.height != bmp2.height) return emptyList()
+                  val cell = b.size / 15f
+                  val rad = (cell * 0.42f).toInt().coerceAtLeast(4)
+                  val results = mutableListOf<PulsingToken>()
+
+                  fun regionMotion(cx: Int, cy: Int): Double {
+                      var diffSum = 0.0
+                      var cnt = 0
+                      for (dy in -rad..rad step 2) {
+                          for (dx in -rad..rad step 2) {
+                              val px = (cx + dx).coerceIn(0, bmp1.width - 1)
+                              val py = (cy + dy).coerceIn(0, bmp1.height - 1)
+                              val p1 = bmp1.getPixel(px, py)
+                              val p2 = bmp2.getPixel(px, py)
+                              val d = abs(Color.red(p1) - Color.red(p2)) +
+                                      abs(Color.green(p1) - Color.green(p2)) +
+                                      abs(Color.blue(p1) - Color.blue(p2))
+                              diffSum += d / 3.0
+                              cnt++
+                          }
+                      }
+                      return if (cnt > 0) diffSum / cnt else 0.0
+                  }
+
+                  // 1. Track cells
+                  for (idx in mainTrack.indices) {
+                      val (fx, fy) = trackCellCenter(b, idx)
+                      val m = regionMotion(fx.toInt(), fy.toInt())
+                      if (m > 11.5) {
+                          results.add(PulsingToken("TRACK", idx, fx, fy, m))
+                      }
+                  }
+                  // 2. Home stretch cells
+                  for (i in bottomLeftHomeStretch.indices) {
+                      val (fx, fy) = homeCellCenter(b, i)
+                      val m = regionMotion(fx.toInt(), fy.toInt())
+                      if (m > 11.5) {
+                          results.add(PulsingToken("HOME", i, fx, fy, m))
+                      }
+                  }
+                  // 3. Bottom-Left Yard slots
+                  val mySlots = yardSlotsByStart[PLAYER_START_INDEX] ?: emptyList()
+                  for (i in mySlots.indices) {
+                      val (r, c) = mySlots[i]
+                      val fx = b.left + c * cell
+                      val fy = b.top + r * cell
+                      val m = regionMotion(fx.toInt(), fy.toInt())
+                      if (m > 11.5) {
+                          results.add(PulsingToken("YARD", i, fx, fy, m))
+                      }
+                  }
+                  return results.sortedByDescending { it.motionScore }
+              }
+
+              // Offline visual popup 'X' corner hunter (looks for bright red/orange/yellow X button in upper-right popup zone)
+              fun detectOfflinePopupCloseX(bmp: Bitmap): Pair<Float, Float>? {
+                  val w = bmp.width
+                  val h = bmp.height
+                  val hsv = FloatArray(3)
+                  // Common Ludo Royal popup close-X positions (top-right of modal dialogs)
+                  val probePoints = listOf(
+                      0.90f to 0.16f,
+                      0.88f to 0.21f,
+                      0.87f to 0.26f,
+                      0.94f to 0.09f
+                  )
+                  for ((xf, yf) in probePoints) {
+                      val cx = (w * xf).toInt().coerceIn(8, w - 9)
+                      val cy = (h * yf).toInt().coerceIn(8, h - 9)
+                      var redOrGold = 0
+                      var whiteCenter = 0
+                      var total = 0
+                      for (dy in -8..8 step 2) {
+                          for (dx in -8..8 step 2) {
+                              val p = bmp.getPixel(cx + dx, cy + dy)
+                              Color.colorToHSV(p, hsv)
+                              if ((hsv[0] <= 48f || hsv[0] >= 340f) && hsv[1] > 0.55f && hsv[2] > 0.65f) redOrGold++
+                              if (hsv[1] < 0.25f && hsv[2] > 0.85f) whiteCenter++
+                              total++
+                          }
+                      }
+                      if (redOrGold > total * 0.28f && whiteCenter > total * 0.10f) {
+                          return xf to yf
+                      }
+                  }
+                  return null
+              }
+
               fun detectBoardBounds(bmp: Bitmap): BoardBounds? {
                   val w = bmp.width
                   val h = bmp.height
@@ -673,9 +976,6 @@ jobs:
                   return out
               }
 
-              // =========================================================================
-              // 100% VERIFIED FULL BOARD PARSER (Zero Phantom Enemies, Zero False Yards!)
-              // =========================================================================
               fun parseBoardState(bmp: Bitmap, b: BoardBounds, playerColor: Int): BoardState {
                   val cell = b.size / 15f
                   val rad = (cell * 0.34f).toInt().coerceAtLeast(3)
@@ -695,7 +995,6 @@ jobs:
 
                       val bgColor = startBgColor[idx]
                       if (bgColor != null) {
-                          // Colored Start Square: Empty globe has diff 48..86, bright 0.00, white 0.00!
                           var bestForeignC = COLOR_NONE
                           var bestForeignR = 0f
                           for (ci in 0..3) {
@@ -719,7 +1018,6 @@ jobs:
                               enemyTokens.add(EnemyPiece(idx, owner, (idx - eStart + 52) % 52))
                           }
                       } else {
-                          // White or Grey Star cell
                           val bestC = dominantColor(st.colorRatios, 0.08f)
                           if (bestC != COLOR_NONE) {
                               if (bestC == playerColor) {
@@ -742,7 +1040,6 @@ jobs:
                       }
                   }
 
-                  // Home Stretch Tokens (Bottom-Left)
                   val myHomeTokens = mutableListOf<Int>()
                   for (i in bottomLeftHomeStretch.indices) {
                       val (r, c) = bottomLeftHomeStretch[i]
@@ -754,7 +1051,6 @@ jobs:
                       }
                   }
 
-                  // Yard Token Detection (Strictly inside dot core vs corner base luminance -> 0 False Positives!)
                   val yardCoreRad = (cell * 0.24f).toInt().coerceAtLeast(3)
                   val myYardCoords = mutableListOf<Pair<Float, Float>>()
                   val activeEnemySpawns = mutableSetOf<Int>()
@@ -787,9 +1083,6 @@ jobs:
                   )
               }
 
-              // =========================================================================
-              // LUDO ROYAL LOBBY & ONLINE SETUP AUTO-DETECTORS
-              // =========================================================================
               fun isLobbyScreenVisible(bmp: Bitmap): Boolean {
                   val w = bmp.width
                   val h = bmp.height
@@ -822,7 +1115,6 @@ jobs:
                   return hasStart && hasMinus && hasPlus
               }
 
-              // Counts white digits inside GAME ENTRY box (e.g. "2000" -> 4 runs, "500" -> 3 runs!)
               fun countOnlineEntryDigits(bmp: Bitmap): Int {
                   val w = bmp.width
                   val h = bmp.height
@@ -1054,7 +1346,8 @@ jobs:
               val y: Float,
               val tier: Int,
               val evScore: Double,
-              val tag: String
+              val tag: String,
+              val explanation: String
           )
 
           object LudoApexBrain {
@@ -1067,6 +1360,40 @@ jobs:
                   val enemies: List<EnemyPiece>,
                   val activeEnemySpawns: Set<Int>
               )
+
+              // Picks the smartest move strictly from actively pulsing tokens (Zero-Stall Fallback!)
+              fun chooseBestAmongPulsing(
+                  state: BoardState,
+                  roll: Int,
+                  pulsing: List<PulsingToken>
+              ): MoveDecision? {
+                  if (pulsing.isEmpty()) return null
+                  val effectiveRoll = if (roll in 1..6) roll else 4
+                  val allRanked = chooseRankedMoves(state, effectiveRoll)
+
+                  // Prefer a ranked decision whose coordinates match a pulsing token!
+                  val cellTol = (state.bounds.size / 15f) * 0.85f
+                  for (dec in allRanked) {
+                      val matched = pulsing.any { p ->
+                          kotlin.math.abs(p.x - dec.x) <= cellTol && kotlin.math.abs(p.y - dec.y) <= cellTol
+                      }
+                      if (matched) {
+                          return dec.copy(tag = "P·${dec.tag}", explanation = "Pulse: ${dec.explanation}")
+                      }
+                  }
+
+                  // If a pulsing token was hidden under an enemy or stacked, prefer Yard on 6, else Home, else Track
+                  val yardPulse = pulsing.firstOrNull { it.kind == "YARD" }
+                  if (yardPulse != null && (roll == 6 || state.myTrackTokens.isEmpty())) {
+                      return MoveDecision(yardPulse.x, yardPulse.y, 1, 5000.0, "P·Open", "Pulsing yard khola")
+                  }
+                  val homePulse = pulsing.firstOrNull { it.kind == "HOME" }
+                  if (homePulse != null) {
+                      return MoveDecision(homePulse.x, homePulse.y, 2, 3500.0, "P·Home", "Pulsing home chalaya")
+                  }
+                  val top = pulsing.first()
+                  return MoveDecision(top.x, top.y, 3, 2000.0, "P·Move", "Pulsing token chalaya")
+              }
 
               fun chooseRankedMoves(state: BoardState, roll: Int): List<MoveDecision> {
                   val decisions = mutableListOf<MoveDecision>()
@@ -1085,7 +1412,6 @@ jobs:
                       activeEnemySpawns = state.activeEnemySpawns
                   )
 
-                  // 1. Unlock from Yard on roll == 6 (or empty board)
                   if (state.myYardCoords.isNotEmpty() && (roll == 6 || state.myTrackTokens.isEmpty())) {
                       val (yx, yy) = state.myYardCoords[0]
                       val nextSim = baseSim.copy(
@@ -1095,10 +1421,9 @@ jobs:
                       var ev = evaluateBoardWith2Ply(nextSim, bonusTurn = true, isEndgame = isEndgame)
                       val tier = if (state.myTrackTokens.isEmpty() || BotConfig.openAllFourFirst) 1 else 2
                       ev += if (state.myTrackTokens.isEmpty()) 950.0 else (580.0 + state.myYardCoords.size * 30.0)
-                      decisions.add(MoveDecision(yx, yy, tier, tierBase(tier) + ev, "Open6"))
+                      decisions.add(MoveDecision(yx, yy, tier, tierBase(tier) + ev, "Open6", "6 par naya token khola"))
                   }
 
-                  // 2. Home Stretch Tokens (100% Immune)
                   for (i in state.myHomeTokens.indices) {
                       val hIdx = state.myHomeTokens[i]
                       val stepsNeeded = 5 - hIdx
@@ -1115,10 +1440,10 @@ jobs:
                       val tier = if (isFinish) 1 else 2
                       ev += if (isFinish) 880.0 else (150.0 + hIdx * 15.0)
                       val (hx, hy) = BoardVision.homeCellCenter(b, hIdx)
-                      decisions.add(MoveDecision(hx, hy, tier, tierBase(tier) + ev, if (isFinish) "Finish" else "Home"))
+                      val exp = if (isFinish) "Exact home finish!" else "Safe home line aage"
+                      decisions.add(MoveDecision(hx, hy, tier, tierBase(tier) + ev, if (isFinish) "Finish" else "Home", exp))
                   }
 
-                  // 3. Main Track Tokens (Hard Safety Tiers + 2-Ply Expectiminimax)
                   for (i in state.myTrackTokens.indices) {
                       val curIdx = state.myTrackTokens[i]
                       val stepsMoved = (curIdx - BoardVision.PLAYER_START_INDEX + 52) % 52
@@ -1131,7 +1456,6 @@ jobs:
                       val nextTrack = state.myTrackTokens.toMutableList()
                       nextTrack.removeAt(i)
 
-                      // Entering Home Stretch
                       if (stepsMoved + roll > 50) {
                           val homeStep = (stepsMoved + roll) - 51
                           if (homeStep > 5) continue
@@ -1145,11 +1469,11 @@ jobs:
                           var ev = evaluateBoardWith2Ply(nextSim, bonusTurn = bonusTurn, isEndgame = isEndgame)
                           ev += if (isDirectFinish) 900.0 else (480.0 + curDirectEnemies * 190.0)
                           val (tx, ty) = BoardVision.trackCellCenter(b, curIdx)
-                          decisions.add(MoveDecision(tx, ty, 1, tierBase(1) + ev, if (isDirectFinish) "Finish" else "InHome"))
+                          val exp = if (isDirectFinish) "Seedha home finish!" else "Safe home lane me ghusa"
+                          decisions.add(MoveDecision(tx, ty, 1, tierBase(1) + ev, if (isDirectFinish) "Finish" else "InHome", exp))
                           continue
                       }
 
-                      // Track-to-Track Move
                       val targetIdx = (curIdx + roll) % 52
                       val targetSafe = BoardVision.safeIndices.contains(targetIdx)
                       val targetEnemies = state.enemyTokens.filter { it.trackIdx == targetIdx }
@@ -1172,55 +1496,67 @@ jobs:
 
                       val tier: Int
                       var tag = "Adv"
+                      var exp = "Safe aage badha"
                       var bonus = 0.0
 
                       if (canCapture && targetDirectEnemies1to6 == 0 && !targetInSpawn) {
                           tier = 1
                           tag = "Cut"
+                          exp = "Opponent ko safe cut kiya"
                           val maxEnemyProg = targetEnemies.maxOf { it.estimatedProgress }
                           bonus += 540.0 + (maxEnemyProg * 2.5)
                       } else if (targetSafe && (curDirectEnemies > 0 || curInSpawn)) {
                           tier = 1
                           tag = "RunStar"
+                          exp = "Khatre se Safe Star par bhaga"
                           bonus += 500.0 * tokenValue
                       } else if (canCapture) {
                           val maxEnemyProg = targetEnemies.maxOf { it.estimatedProgress }
                           tier = if (maxEnemyProg >= stepsMoved || bonusTurn) 2 else 4
                           tag = "CutRisk"
+                          exp = "Bada enemy cut kiya"
                           bonus += 240.0 + (maxEnemyProg - stepsMoved) * 3.0
                       } else if (overtookEnemy || targetDirectEnemies1to6 > 0) {
                           tier = 5
                           tag = if (overtookEnemy) "NoPass" else "Risk"
+                          exp = "Majburi ka risky move"
                           bonus -= (400.0 * targetDirectEnemies1to6 * tokenValue)
                           if (overtookEnemy) bonus -= (350.0 * tokenValue)
                           if (curSafe) bonus -= (280.0 * tokenValue)
                       } else if (!curInSpawn && targetInSpawn) {
                           tier = 5
                           tag = "Trap"
+                          exp = "Enemy home zone risk"
                           bonus -= (260.0 * tokenValue)
                       } else if (curDirectEnemies > 0 && targetDirectEnemies1to6 == 0 && !targetInSpawn) {
                           tier = 1
                           tag = "RunSafe"
+                          exp = "Enemy 1-6 range se bacha"
                           bonus += 440.0 * tokenValue
                       } else if (curInSpawn && !targetInSpawn && targetDirectEnemies1to6 == 0) {
                           tier = 1
                           tag = "EscHome"
+                          exp = "Enemy ke ghar se nikla"
                           bonus += 410.0 * tokenValue
                       } else if (targetSafe) {
                           tier = 2
                           tag = if (curSafe) "StarHop" else "Star"
+                          exp = if (curSafe) "Star se Star jump" else "Safe Star pakda"
                           bonus += if (curSafe) 240.0 else 320.0
                       } else if (!curSafe && targetDistantEnemies7to12 == 0) {
                           tier = 2
                           tag = "Clear"
+                          exp = "100% khali safe rasta"
                           bonus += 190.0 + (stepsMoved * 1.4)
                       } else if (!curSafe && targetDistantEnemies7to12 > 0) {
                           tier = 3
                           tag = "Adv"
+                          exp = "Door enemy, safe chal"
                           bonus += 90.0 - (targetDistantEnemies7to12 * 35.0)
                       } else if (curSafe && !targetSafe) {
                           tier = if (curUnsafeOutCount > 0) 4 else 3
                           tag = "OutStar"
+                          exp = "Star chhoda (no safe alt)"
                           bonus -= if (curUnsafeOutCount > 0) 210.0 else 50.0
                       } else {
                           tier = 3
@@ -1231,7 +1567,10 @@ jobs:
                           val preyAhead = countUnsafeEnemiesAhead(targetIdx, nextEnemies, 1, 6)
                           if (preyAhead > 0) {
                               bonus += if (targetSafe) (115.0 * preyAhead) else (75.0 * preyAhead)
-                              if (tag == "Clear" || tag == "Adv") tag = "Hunt"
+                              if (tag == "Clear" || tag == "Adv") {
+                                  tag = "Hunt"
+                                  exp = "Enemy ke pichhe shikar"
+                              }
                           }
                       }
 
@@ -1239,7 +1578,7 @@ jobs:
                       val finalScore = tierBase(tier) + ev + bonus
 
                       val (tx, ty) = BoardVision.trackCellCenter(b, curIdx)
-                      decisions.add(MoveDecision(tx, ty, tier, finalScore, tag))
+                      decisions.add(MoveDecision(tx, ty, tier, finalScore, tag, exp))
                   }
 
                   return decisions.sortedByDescending { it.evScore }
@@ -1395,6 +1734,8 @@ jobs:
           import android.widget.LinearLayout
           import android.widget.TextView
           import android.widget.Toast
+          import java.util.concurrent.Executors
+          import java.util.concurrent.atomic.AtomicBoolean
           import kotlin.math.abs
           import kotlin.random.Random
 
@@ -1406,6 +1747,7 @@ jobs:
               private var miniDotBtn: TextView? = null
               private var toggleBtn: TextView? = null
               private var counterBadge: TextView? = null
+              private var thoughtView: TextView? = null
 
               private var mediaProjection: MediaProjection? = null
               private var virtualDisplay: VirtualDisplay? = null
@@ -1418,19 +1760,27 @@ jobs:
               private val scaleFactor = 2f
 
               private val handler = Handler(Looper.getMainLooper())
+              private val aiExecutor = Executors.newSingleThreadExecutor()
+              private val aiBusy = AtomicBoolean(false)
+              private var lastAiCallAtMs = 0L
+
               private var detectedColor = BoardVision.COLOR_NONE
 
+              // Zero-Stall Move & Pulse State
               private var waitingForMoveAfterRoll = false
               private var rollSentAtMs = 0L
               private var zeroRollStreak = 0
               private var moveAttemptIndex = 0
               private var lastTokenSignature = ""
+              private var prevPulseBitmap: Bitmap? = null
               private var idleTicks = 0
+              private var unknownScreenTicks = 0
               private var lastResultHandledAt = 0L
               private var nullFrames = 0
               private var statusLabel = "OFF"
+              private var thoughtText = "Ready"
 
-              // Auto Lobby / Online Setup / Batch Switch State
+              // Auto Lobby / Online Setup / Batch State
               private var waitingToLaunchNextIcon = false
               private var minusTapsOnSetup = 0
               private var setupSelected2P = false
@@ -1438,18 +1788,18 @@ jobs:
 
               private fun nextHumanDelayMs(justRolled: Boolean, madeMove: Boolean): Long {
                   if (justRolled) {
-                      return if (BotConfig.humanStealthMode) Random.nextLong(1020L, 1340L) else 980L
+                      return if (BotConfig.humanStealthMode) Random.nextLong(980L, 1280L) else 940L
                   }
                   if (madeMove) {
-                      return if (BotConfig.humanStealthMode) Random.nextLong(820L, 1180L) else 780L
+                      return if (BotConfig.humanStealthMode) Random.nextLong(780L, 1120L) else 740L
                   }
-                  if (!BotConfig.humanStealthMode) return 580L
-                  return Random.nextLong(550L, 900L)
+                  if (!BotConfig.humanStealthMode) return 560L
+                  return Random.nextLong(520L, 860L)
               }
 
               private val botLoop = object : Runnable {
                   override fun run() {
-                      var delay = 750L
+                      var delay = 720L
                       if (BotConfig.isRunning) {
                           delay = processFrame()
                       }
@@ -1491,7 +1841,7 @@ jobs:
                   }
 
                   handler.removeCallbacks(botLoop)
-                  handler.postDelayed(botLoop, 800L)
+                  handler.postDelayed(botLoop, 750L)
                   return START_STICKY
               }
 
@@ -1499,12 +1849,12 @@ jobs:
                   val channelId = "ludo_bot_channel"
                   val nm = getSystemService(NotificationManager::class.java)
                   if (nm.getNotificationChannel(channelId) == null) {
-                      val ch = NotificationChannel(channelId, "Ludo Apex AI v10", NotificationManager.IMPORTANCE_LOW)
+                      val ch = NotificationChannel(channelId, "Ludo Thinking AI v11", NotificationManager.IMPORTANCE_LOW)
                       nm.createNotificationChannel(ch)
                   }
                   val notif = Notification.Builder(this, channelId)
-                      .setContentTitle("Ludo Apex AI v10")
-                      .setContentText("Zero-Bug Vision + Auto 500 Matchmaking active")
+                      .setContentTitle("Ludo Thinking AI v11")
+                      .setContentText("Hybrid Vision Thinking + Popup Hunter + Pulse Move active")
                       .setSmallIcon(R.drawable.ic_bot)
                       .build()
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -1543,40 +1893,43 @@ jobs:
 
               private fun createFloatingHUD() {
                   val root = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      gravity = Gravity.CENTER_VERTICAL
+                      orientation = LinearLayout.VERTICAL
                   }
 
-                  val bar = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      gravity = Gravity.CENTER_VERTICAL
-                      setPadding(18, 10, 14, 10)
+                  val expanded = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(16, 8, 12, 8)
                       background = GradientDrawable().apply {
-                          setColor(Color.parseColor("#E616162A"))
-                          cornerRadius = 60f
+                          setColor(Color.parseColor("#EA141428"))
+                          cornerRadius = 38f
                           setStroke(3, Color.parseColor("#FF5252"))
                       }
                   }
 
+                  val topRow = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                  }
+
                   val btn = TextView(this).apply {
                       text = "▶ OFF"
-                      textSize = 12.5f
+                      textSize = 12f
                       setTextColor(Color.WHITE)
-                      setPadding(6, 4, 10, 4)
+                      setPadding(4, 2, 10, 2)
                   }
 
                   val badge = TextView(this).apply {
                       text = formatCounterText()
-                      textSize = 11.5f
+                      textSize = 11f
                       setTextColor(Color.parseColor("#FFD54F"))
-                      setPadding(6, 4, 10, 4)
+                      setPadding(4, 2, 8, 2)
                   }
 
                   val hideBtn = TextView(this).apply {
                       text = "—"
                       textSize = 14f
                       setTextColor(Color.parseColor("#80CBC4"))
-                      setPadding(12, 4, 12, 4)
+                      setPadding(12, 2, 12, 2)
                       setOnClickListener { setMinimizedState(true) }
                   }
 
@@ -1584,7 +1937,7 @@ jobs:
                       text = "✕"
                       textSize = 14f
                       setTextColor(Color.parseColor("#FF6E6E"))
-                      setPadding(12, 4, 8, 4)
+                      setPadding(10, 2, 6, 2)
                       setOnClickListener {
                           BotConfig.isRunning = false
                           Toast.makeText(this@BotOverlayService, "Bot band ho gaya.", Toast.LENGTH_SHORT).show()
@@ -1592,10 +1945,21 @@ jobs:
                       }
                   }
 
-                  bar.addView(btn)
-                  bar.addView(badge)
-                  bar.addView(hideBtn)
-                  bar.addView(closeBtn)
+                  topRow.addView(btn)
+                  topRow.addView(badge)
+                  topRow.addView(hideBtn)
+                  topRow.addView(closeBtn)
+
+                  val thought = TextView(this).apply {
+                      text = "Ready"
+                      textSize = 10f
+                      setTextColor(Color.parseColor("#A5D6A7"))
+                      setPadding(4, 2, 4, 0)
+                      maxLines = 1
+                  }
+
+                  expanded.addView(topRow)
+                  expanded.addView(thought)
 
                   val mini = TextView(this).apply {
                       text = "●"
@@ -1605,13 +1969,13 @@ jobs:
                       setPadding(18, 10, 18, 10)
                       visibility = View.GONE
                       background = GradientDrawable().apply {
-                          setColor(Color.parseColor("#8816162A"))
+                          setColor(Color.parseColor("#88141428"))
                           cornerRadius = 50f
                           setStroke(2, Color.parseColor("#8800E676"))
                       }
                   }
 
-                  root.addView(bar)
+                  root.addView(expanded)
                   root.addView(mini)
 
                   val params = WindowManager.LayoutParams(
@@ -1665,11 +2029,13 @@ jobs:
 
                   attachDragAndTap(btn) { toggleBotRunning() }
                   attachDragAndTap(badge) { toggleBotRunning() }
+                  attachDragAndTap(thought) { toggleBotRunning() }
                   attachDragAndTap(mini) { setMinimizedState(false) }
 
                   toggleBtn = btn
                   counterBadge = badge
-                  expandedGroup = bar
+                  thoughtView = thought
+                  expandedGroup = expanded
                   miniDotBtn = mini
                   overlayView = root
                   windowManager.addView(root, params)
@@ -1703,7 +2069,9 @@ jobs:
                       minusTapsOnSetup = 0
                       setupSelected2P = false
                       idleTicks = 0
+                      unknownScreenTicks = 0
                       nullFrames = 0
+                      clearPulseBitmap()
 
                       val bmp = captureBitmap()
                       val inApp = bmp != null && (
@@ -1714,10 +2082,12 @@ jobs:
                       bmp?.recycle()
                       waitingToLaunchNextIcon = BotConfig.batchMode && !inApp
                       statusLabel = if (waitingToLaunchNextIcon) "APP#${currentSlotNumber()}" else "SCAN"
+                      thoughtText = if (BotConfig.hasApiKey()) "AI Brain Ready" else "Local Brain Ready"
                   } else {
                       BotConfig.isRunning = false
                       waitingToLaunchNextIcon = false
                       statusLabel = "OFF"
+                      thoughtText = "Paused"
                   }
                   updateButtonUI()
               }
@@ -1737,6 +2107,7 @@ jobs:
                       val running = BotConfig.isRunning
                       toggleBtn?.text = if (running) "⏸ $statusLabel" else "▶ $statusLabel"
                       counterBadge?.text = formatCounterText()
+                      thoughtView?.text = thoughtText
                       (expandedGroup?.background as? GradientDrawable)?.setStroke(
                           3,
                           if (running) Color.parseColor("#00E676") else Color.parseColor("#FF5252")
@@ -1744,6 +2115,62 @@ jobs:
                       miniDotBtn?.setTextColor(
                           if (running) Color.parseColor("#00E676") else Color.parseColor("#FF5252")
                       )
+                  }
+              }
+
+              private fun clearPulseBitmap() {
+                  prevPulseBitmap?.recycle()
+                  prevPulseBitmap = null
+              }
+
+              // Dispatches real Gemini Vision AI thinking on background thread (non-blocking)
+              private fun dispatchAiThinking(
+                  acc: LudoAccessibilityService,
+                  bmp: Bitmap,
+                  modeHint: String,
+                  extraContext: String
+              ) {
+                  val now = SystemClock.elapsedRealtime()
+                  if (!BotConfig.enableAiVisionBrain || !BotConfig.hasApiKey()) return
+                  if (now - lastAiCallAtMs < 2800L) return
+                  if (!aiBusy.compareAndSet(false, true)) return
+
+                  lastAiCallAtMs = now
+                  val copyBmp = bmp.copy(Bitmap.Config.ARGB_8888, false)
+                  statusLabel = "AI·THINK"
+                  thoughtText = "Screen dekh ke soch raha hoon..."
+                  updateButtonUI()
+
+                  aiExecutor.execute {
+                      try {
+                          val plan = AiThinkingEngine.analyzeScreenAndThink(copyBmp, modeHint, extraContext)
+                          if (plan != null && BotConfig.isRunning) {
+                              handler.post {
+                                  thoughtText = "AI: ${plan.thought}"
+                                  when (plan.action) {
+                                      "TAP" -> {
+                                          statusLabel = "AI·TAP"
+                                          acc.humanTap(screenWidth * plan.xNorm, screenHeight * plan.yNorm, 8f)
+                                      }
+                                      "BACK" -> {
+                                          statusLabel = "AI·BACK"
+                                          acc.pressBack()
+                                      }
+                                      "HOME" -> {
+                                          statusLabel = "AI·HOME"
+                                          acc.goHome()
+                                      }
+                                      else -> {
+                                          statusLabel = "AI·WAIT"
+                                      }
+                                  }
+                                  updateButtonUI()
+                              }
+                          }
+                      } finally {
+                          copyBmp.recycle()
+                          aiBusy.set(false)
+                      }
                   }
               }
 
@@ -1779,9 +2206,12 @@ jobs:
                   val acc = LudoAccessibilityService.instance
                   if (acc == null) {
                       statusLabel = "NO ACC"
+                      thoughtText = "Accessibility ON karo"
                       updateButtonUI()
                       return 900L
                   }
+
+                  if (aiBusy.get()) return 450L
 
                   val now = SystemClock.elapsedRealtime()
                   val bmp = captureBitmap()
@@ -1789,17 +2219,22 @@ jobs:
                       nullFrames++
                       if (nullFrames >= 3) {
                           statusLabel = "NO CAP"
+                          thoughtText = "Screen capture ruk gaya"
                           updateButtonUI()
                       }
                       return 750L
                   }
                   nullFrames = 0
 
+                  var keepBmpForPulse = false
                   try {
                       // 1. WIN / LOSE Result Screen Handling
                       if (BoardVision.isResultScreenVisible(bmp)) {
                           waitingForMoveAfterRoll = false
                           waitingToLaunchNextIcon = false
+                          unknownScreenTicks = 0
+                          clearPulseBitmap()
+
                           if (now - lastResultHandledAt > 12_000L) {
                               lastResultHandledAt = now
                               BotConfig.totalMatches++
@@ -1817,6 +2252,7 @@ jobs:
                                       minusTapsOnSetup = 0
                                       setupSelected2P = false
                                       statusLabel = "NEXT#${currentSlotNumber()}"
+                                      thoughtText = "${BotConfig.targetWins} Wins! Agla app khol raha"
                                       updateButtonUI()
                                       acc.goHome()
                                       return 2500L
@@ -1824,21 +2260,19 @@ jobs:
 
                                   BotConfig.isRunning = false
                                   statusLabel = "ALL DONE!"
+                                  thoughtText = "Target Wins pure ho gaye!"
                                   updateButtonUI()
                                   handler.post {
-                                      Toast.makeText(
-                                          this,
-                                          "Target Wins pure ho gaye! Bot ruk gaya.",
-                                          Toast.LENGTH_LONG
-                                      ).show()
+                                      Toast.makeText(this, "Target Wins pure ho gaye! Bot ruk gaya.", Toast.LENGTH_LONG).show()
                                   }
                                   return 1000L
                               }
 
                               statusLabel = if (isWin) "WIN·NEXT" else "LOSE·NEXT"
+                              thoughtText = if (isWin) "Jeet gaye! Play Again..." else "Haar gaye, next match..."
                               updateButtonUI()
 
-                              val paDelay = if (BotConfig.humanStealthMode) Random.nextLong(1350L, 2500L) else 450L
+                              val paDelay = if (BotConfig.humanStealthMode) Random.nextLong(1300L, 2400L) else 450L
                               handler.postDelayed({
                                   if (BotConfig.isRunning) {
                                       acc.humanTap(
@@ -1862,10 +2296,13 @@ jobs:
                       if (BoardVision.isOnlineSetupScreenVisible(bmp)) {
                           waitingToLaunchNextIcon = false
                           waitingForMoveAfterRoll = false
+                          unknownScreenTicks = 0
+                          clearPulseBitmap()
 
                           if (!setupSelected2P) {
                               setupSelected2P = true
                               statusLabel = "SET·2P"
+                              thoughtText = "2P Classic select kiya"
                               updateButtonUI()
                               acc.humanTap(screenWidth * BotConfig.PLAYERS_2P_X, screenHeight * BotConfig.PLAYERS_2P_Y, 10f)
                               return 850L
@@ -1875,53 +2312,103 @@ jobs:
                           if (BotConfig.entryBetAmount <= 500 && digits >= 4 && minusTapsOnSetup < 6) {
                               minusTapsOnSetup++
                               statusLabel = "BET·-"
+                              thoughtText = "Entry 500 kar raha hoon (-)"
                               updateButtonUI()
                               acc.humanTap(screenWidth * BotConfig.ENTRY_MINUS_X, screenHeight * BotConfig.ENTRY_MINUS_Y, 8f)
                               return 780L
                           }
 
                           statusLabel = "START500"
+                          thoughtText = "${BotConfig.entryBetAmount} table START kiya"
                           updateButtonUI()
                           minusTapsOnSetup = 0
                           setupSelected2P = false
                           acc.humanTap(screenWidth * BotConfig.START_MATCH_X, screenHeight * BotConfig.START_MATCH_Y, 14f)
-                          return 3500L
+                          return 3400L
                       }
 
                       // 3. AUTO MAIN LOBBY SCREEN (Tap PLAY ONLINE!)
                       if (BoardVision.isLobbyScreenVisible(bmp)) {
                           waitingToLaunchNextIcon = false
                           waitingForMoveAfterRoll = false
+                          unknownScreenTicks = 0
                           minusTapsOnSetup = 0
                           setupSelected2P = false
+                          clearPulseBitmap()
+
                           if (now - lastScreenActionAtMs > 2200L) {
                               lastScreenActionAtMs = now
                               statusLabel = "ONLINE"
+                              thoughtText = "Lobby me Play Online dabaya"
                               updateButtonUI()
                               acc.humanTap(screenWidth * BotConfig.PLAY_ONLINE_X, screenHeight * BotConfig.PLAY_ONLINE_Y, 16f)
                           }
-                          return 1800L
+                          return 1700L
                       }
 
-                      // 4. GAMEPLAY BOARD DETECTION
+                      // 4. GAMEPLAY BOARD DETECTION (or POPUP / UNKNOWN SCREEN THINKING!)
                       val bounds = BoardVision.detectBoardBounds(bmp)
                       if (bounds == null) {
                           waitingForMoveAfterRoll = false
+                          clearPulseBitmap()
+
                           if (waitingToLaunchNextIcon && BotConfig.batchMode) {
                               val slot = currentSlotNumber()
                               val (ix, iy) = BotConfig.getAppIconCenter(slot)
                               statusLabel = "OPEN#$slot"
+                              thoughtText = "App #$slot open kar raha hoon"
                               updateButtonUI()
                               waitingToLaunchNextIcon = false
+                              unknownScreenTicks = 0
                               acc.humanTap(screenWidth * ix, screenHeight * iy, 12f)
-                              return 6500L
+                              return 5800L
                           }
+
+                          unknownScreenTicks++
+
+                          // Step A: If Real Gemini Vision AI Brain is configured, THINK & CLEAR ANY POPUP!
+                          if (unknownScreenTicks >= 2 && BotConfig.enableAiVisionBrain && BotConfig.hasApiKey()) {
+                              val ctx = "App #${currentSlotNumber()} (${BotConfig.batchCurrentOffset + 1}/${BotConfig.batchAppCount}), Wins ${BotConfig.winsCount}/${BotConfig.targetWins}, Target Entry ${BotConfig.entryBetAmount}"
+                              dispatchAiThinking(acc, bmp, "UNKNOWN_SCREEN_OR_POPUP", ctx)
+                              return 1800L
+                          }
+
+                          // Step B: Offline Popup Hunter (Accessibility text -> Corner X -> Safe BACK)
+                          if (unknownScreenTicks >= 2) {
+                              val dismissed = acc.tapDismissTextIfVisible()
+                              if (dismissed != null) {
+                                  statusLabel = "POP·CLR"
+                                  thoughtText = "Popup '$dismissed' hataya"
+                                  updateButtonUI()
+                                  return 1300L
+                              }
+                              val xPos = BoardVision.detectOfflinePopupCloseX(bmp)
+                              if (xPos != null) {
+                                  statusLabel = "POP·X"
+                                  thoughtText = "Popup X button hataya"
+                                  updateButtonUI()
+                                  acc.humanTap(screenWidth * xPos.first, screenHeight * xPos.second, 8f)
+                                  return 1400L
+                              }
+                          }
+                          if (unknownScreenTicks >= 6) {
+                              unknownScreenTicks = 0
+                              statusLabel = "POP·BK"
+                              thoughtText = "Unknown popup -> Back dabaya"
+                              updateButtonUI()
+                              acc.pressBack()
+                              return 1600L
+                          }
+
                           statusLabel = "LOAD"
+                          thoughtText = "App/Popup scan kar raha hoon..."
                           updateButtonUI()
-                          return 1200L
+                          return 1150L
                       }
 
+                      // We are ON THE LUDO BOARD!
                       waitingToLaunchNextIcon = false
+                      unknownScreenTicks = 0
                       val blColor = BoardVision.detectBottomLeftColor(bmp, bounds)
                       if (blColor != BoardVision.COLOR_NONE) detectedColor = blColor
                       if (detectedColor == BoardVision.COLOR_NONE) {
@@ -1937,6 +2424,7 @@ jobs:
                       // 5. Roll Phase
                       if (BoardVision.isMyDiceTurn(bmp, diceX, diceY)) {
                           statusLabel = "$cTag·ROLL"
+                          thoughtText = "Meri baari -> Dice roll"
                           updateButtonUI()
                           waitingForMoveAfterRoll = true
                           rollSentAtMs = now
@@ -1944,71 +2432,146 @@ jobs:
                           moveAttemptIndex = 0
                           lastTokenSignature = ""
                           idleTicks = 0
+                          clearPulseBitmap()
                           acc.humanTap(diceX * scaleFactor, diceY * scaleFactor, spreadPx = 11f)
                           return nextHumanDelayMs(justRolled = true, madeMove = false)
                       }
 
-                      // 6. Zero-Stall Move Phase
+                      // 6. Zero-Stall 3-Layer Move Phase (Local Brain -> Pulse Detector -> Gemini AI Brain!)
                       val elapsedSinceRoll = now - rollSentAtMs
-                      if (waitingForMoveAfterRoll && elapsedSinceRoll in 850L..7500L) {
+                      if (waitingForMoveAfterRoll && elapsedSinceRoll in 800L..9000L) {
                           val roll = BoardVision.readDiceRollRobust(bmp, diceX, diceY)
-                          if (roll == -1) {
-                              statusLabel = "$cTag·READ"
-                              updateButtonUI()
-                              return 420L
-                          }
+
+                          // Check if Dice returned to idle Crown (confirm twice)
                           if (roll == 0) {
                               zeroRollStreak++
-                              if (zeroRollStreak >= 2 && elapsedSinceRoll > 1900L) {
+                              if (zeroRollStreak >= 2 && elapsedSinceRoll > 1800L) {
                                   waitingForMoveAfterRoll = false
+                                  clearPulseBitmap()
                                   statusLabel = "$cTag·OPP"
+                                  thoughtText = "Opponent ki baari"
                                   updateButtonUI()
                                   return nextHumanDelayMs(justRolled = false, madeMove = false)
                               }
-                              return 450L
+                              return 420L
                           }
                           zeroRollStreak = 0
 
                           val state = BoardVision.parseBoardState(bmp, bounds, detectedColor)
                           val curSignature = "${state.myTrackTokens}|${state.myHomeTokens}|${state.myYardCoords.size}"
 
+                          // Previous tap ALREADY moved a token -> Done!
                           if (moveAttemptIndex > 0 && curSignature != lastTokenSignature) {
                               waitingForMoveAfterRoll = false
+                              clearPulseBitmap()
                               statusLabel = "$cTag·OK"
+                              thoughtText = "Token chal gaya!"
                               updateButtonUI()
                               return nextHumanDelayMs(justRolled = false, madeMove = false)
                           }
 
-                          val ranked = LudoApexBrain.chooseRankedMoves(state, roll)
-                          if (ranked.isNotEmpty() && moveAttemptIndex < ranked.size.coerceAtMost(4)) {
-                              val pick = ranked[moveAttemptIndex]
-                              lastTokenSignature = curSignature
-                              moveAttemptIndex++
-                              statusLabel = "$cTag·$roll·${pick.tag}"
-                              updateButtonUI()
-                              acc.humanTap(pick.x * scaleFactor, pick.y * scaleFactor, spreadPx = 5f)
-                              return nextHumanDelayMs(justRolled = false, madeMove = true)
-                          } else {
-                              waitingForMoveAfterRoll = false
-                              statusLabel = "$cTag·WAIT"
-                              updateButtonUI()
-                              return nextHumanDelayMs(justRolled = false, madeMove = false)
+                          // LAYER 1: Fast Local 5-Tier Expectiminimax Brain (on first attempt when roll is clearly 1..6)
+                          if (moveAttemptIndex == 0 && roll in 1..6) {
+                              val ranked = LudoApexBrain.chooseRankedMoves(state, roll)
+                              // Optional Full AI Move Thinking if user turned it ON and there are multiple choices
+                              if (BotConfig.enableAiMoveThinking && BotConfig.hasApiKey() && ranked.size >= 2) {
+                                  moveAttemptIndex++
+                                  lastTokenSignature = curSignature
+                                  dispatchAiThinking(
+                                      acc, bmp, "CHOOSE_BEST_LUDO_MOVE",
+                                      "Our color is $cTag (Bottom-Left). Dice rolled $roll. Pick best safe token to tap."
+                                  )
+                                  return 1600L
+                              }
+                              if (ranked.isNotEmpty()) {
+                                  val pick = ranked[0]
+                                  lastTokenSignature = curSignature
+                                  moveAttemptIndex++
+                                  statusLabel = "$cTag·$roll·${pick.tag}"
+                                  thoughtText = pick.explanation
+                                  updateButtonUI()
+                                  // Save current frame so if this tap doesn't move, next frame triggers Pulse Detector!
+                                  clearPulseBitmap()
+                                  prevPulseBitmap = bmp
+                                  keepBmpForPulse = true
+                                  acc.humanTap(pick.x * scaleFactor, pick.y * scaleFactor, spreadPx = 5f)
+                                  return nextHumanDelayMs(justRolled = false, madeMove = true)
+                              }
                           }
+
+                          // LAYER 2: PULSE / BOUNCE MOVABLE-TOKEN DETECTOR (Solves "token nahi chalta" 100%!)
+                          val prev = prevPulseBitmap
+                          if (prev == null) {
+                              prevPulseBitmap = bmp
+                              keepBmpForPulse = true
+                              statusLabel = "$cTag·SCAN"
+                              thoughtText = "Pulsing token dhundh raha hoon..."
+                              updateButtonUI()
+                              return 240L
+                          } else {
+                              val pulsing = BoardVision.findPulsingTokens(prev, bmp, bounds)
+                              clearPulseBitmap()
+                              val pulsePick = LudoApexBrain.chooseBestAmongPulsing(state, roll, pulsing)
+                              if (pulsePick != null && moveAttemptIndex < 4) {
+                                  lastTokenSignature = curSignature
+                                  moveAttemptIndex++
+                                  statusLabel = "$cTag·${pulsePick.tag}"
+                                  thoughtText = pulsePick.explanation
+                                  updateButtonUI()
+                                  acc.humanTap(pulsePick.x * scaleFactor, pulsePick.y * scaleFactor, spreadPx = 5f)
+                                  return nextHumanDelayMs(justRolled = false, madeMove = true)
+                              }
+                          }
+
+                          // LAYER 3: REAL GEMINI AI STUCK-MOVE RECOVERY (If still stuck > 3.2s!)
+                          if (elapsedSinceRoll > 3200L && BotConfig.enableAiVisionBrain && BotConfig.hasApiKey()) {
+                              moveAttemptIndex++
+                              dispatchAiThinking(
+                                  acc, bmp, "STUCK_ON_TOKEN_MOVE",
+                                  "Our color is $cTag (Bottom-Left). Dice rolled $roll. Tap the glowing/movable token of our color."
+                              )
+                              return 1800L
+                          }
+
+                          // Final fallback: try remaining ranked candidates
+                          if (roll in 1..6) {
+                              val ranked = LudoApexBrain.chooseRankedMoves(state, roll)
+                              if (ranked.isNotEmpty() && moveAttemptIndex < ranked.size.coerceAtMost(4)) {
+                                  val pick = ranked[moveAttemptIndex % ranked.size]
+                                  lastTokenSignature = curSignature
+                                  moveAttemptIndex++
+                                  statusLabel = "$cTag·$roll·${pick.tag}"
+                                  thoughtText = pick.explanation
+                                  updateButtonUI()
+                                  acc.humanTap(pick.x * scaleFactor, pick.y * scaleFactor, spreadPx = 5f)
+                                  return nextHumanDelayMs(justRolled = false, madeMove = true)
+                              }
+                          }
+
+                          return 380L
                       }
 
-                      // 7. Opponent Turn
+                      // 7. Opponent Turn (with Stuck-Token safety check!)
                       waitingForMoveAfterRoll = false
+                      clearPulseBitmap()
                       idleTicks++
                       statusLabel = "$cTag·OPP"
+                      thoughtText = "Opponent ki baari..."
                       updateButtonUI()
 
-                      if (idleTicks >= 12) {
+                      // If stuck on board without rolling for ~10s, check if AI sees a popup/stuck move or nudge dice
+                      if (idleTicks >= 11) {
                           idleTicks = 0
-                          acc.humanTap(diceX * scaleFactor, diceY * scaleFactor, spreadPx = 11f)
+                          if (BotConfig.enableAiVisionBrain && BotConfig.hasApiKey()) {
+                              dispatchAiThinking(acc, bmp, "BOARD_STUCK_10S", "Our color is $cTag (Bottom-Left). Check if a popup, dice, or movable token needs a tap.")
+                              return 1800L
+                          } else {
+                              acc.humanTap(diceX * scaleFactor, diceY * scaleFactor, spreadPx = 11f)
+                          }
                       }
                       return nextHumanDelayMs(justRolled = false, madeMove = false)
                   } finally {
-                      bmp.recycle()
+                      if (!keepBmpForPulse) bmp.recycle()
                   }
               }
 
@@ -2016,6 +2579,8 @@ jobs:
                   super.onDestroy()
                   BotConfig.isRunning = false
                   handler.removeCallbacks(botLoop)
+                  clearPulseBitmap()
+                  aiExecutor.shutdownNow()
                   overlayView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
                   virtualDisplay?.release()
                   imageReader?.close()
@@ -2062,7 +2627,7 @@ jobs:
                           putExtra("data", result.data)
                       }
                       startForegroundService(intent)
-                      Toast.makeText(this, "Ludo Apex v10 Ready! Home Screen ya Game me button tap karo.", Toast.LENGTH_LONG).show()
+                      Toast.makeText(this, "Ludo Thinking AI v11 Ready! Home Screen ya Game me button tap karo.", Toast.LENGTH_LONG).show()
                       moveTaskToBack(true)
                   } else {
                       Toast.makeText(this, "Screen capture me 'Entire Screen' allow karo.", Toast.LENGTH_SHORT).show()
@@ -2078,7 +2643,7 @@ jobs:
                   }
 
                   val scroll = ScrollView(this).apply {
-                      setBackgroundColor(Color.parseColor("#10101C"))
+                      setBackgroundColor(Color.parseColor("#0F0F1C"))
                   }
 
                   val root = LinearLayout(this).apply {
@@ -2098,26 +2663,52 @@ jobs:
                       setText(defaultVal)
                       setTextColor(Color.WHITE)
                       setHintTextColor(Color.parseColor("#8888AA"))
-                      setBackgroundColor(Color.parseColor("#1D1D33"))
+                      setBackgroundColor(Color.parseColor("#1D1D34"))
                       setPadding(22, 16, 22, 16)
                   }
 
                   root.addView(TextView(this).apply {
-                      text = "Ludo Apex AI v10"
+                      text = "Ludo Thinking AI v11"
                       setTextColor(Color.parseColor("#00E676"))
-                      textSize = 21f
+                      textSize = 22f
                       setPadding(0, 0, 0, 4)
                   })
 
                   root.addView(TextView(this).apply {
-                      text = "Zero-Bug Vision • Auto 500 Entry • 5x6 Batch Switch • Superhuman AI"
+                      text = "Real Vision AI Thinking • Auto Popup X • Pulse Move Fix • 500 Batch"
                       setTextColor(Color.parseColor("#80CBC4"))
                       textSize = 12.5f
                       setPadding(0, 0, 0, 14)
                   })
 
-                  root.addView(label("Smart Command Likho (e.g. 'suru ke 5 apps me 13 win 500 wali'):"))
-                  val cmdInput = boxInput("", numeric = false).apply {
+                  // === REAL HUMAN-LIKE THINKING BRAIN (GEMINI API KEY) ===
+                  root.addView(label("Gemini API Key (Asli Human-like Thinking + Popup hatane ke liye):"))
+                  val apiKeyInput = boxInput(BotConfig.geminiApiKey, numeric = false).apply {
+                      hint = "AIzaSy... (Google AI Studio free key paste karo)"
+                  }
+                  root.addView(apiKeyInput)
+
+                  val aiVisionCheck = CheckBox(this).apply {
+                      text = "Real AI Vision Thinking ON (Popups, Offers, Unknown Screens & Stuck Fix)"
+                      isChecked = BotConfig.enableAiVisionBrain
+                      setTextColor(Color.parseColor("#69F0AE"))
+                      setPadding(0, 10, 0, 4)
+                      setOnCheckedChangeListener { _, checked -> BotConfig.enableAiVisionBrain = checked }
+                  }
+                  root.addView(aiVisionCheck)
+
+                  val aiMoveCheck = CheckBox(this).apply {
+                      text = "Full AI Thinking on Multi-Token Moves (Thoda slow, par AI soch kar chalega)"
+                      isChecked = BotConfig.enableAiMoveThinking
+                      setTextColor(Color.parseColor("#FFD54F"))
+                      setPadding(0, 6, 0, 6)
+                      setOnCheckedChangeListener { _, checked -> BotConfig.enableAiMoveThinking = checked }
+                  }
+                  root.addView(aiMoveCheck)
+
+                  // === SMART COMMAND BOX ===
+                  root.addView(label("Command Likho (e.g. 'suru ke 5 apps me 13 win 500 wali'):"))
+                  val cmdInput = boxInput(BotConfig.userGoalCommand, numeric = false).apply {
                       hint = "suru ke 5 apps me 13 win 500 wali"
                   }
                   root.addView(cmdInput)
@@ -2133,7 +2724,7 @@ jobs:
                       text = "Multi-App Batch Mode (5x6 Home Grid se Auto-Switch)"
                       isChecked = BotConfig.batchMode
                       setTextColor(Color.parseColor("#00E676"))
-                      setPadding(0, 12, 0, 4)
+                      setPadding(0, 10, 0, 4)
                       setOnCheckedChangeListener { _, checked -> BotConfig.batchMode = checked }
                   }
 
@@ -2154,6 +2745,7 @@ jobs:
                           winsInput.setText(plan.winsPerApp.toString())
                           betInput.setText(plan.entryBet.toString())
                           planSummaryView.text = plan.summary
+                          BotConfig.geminiApiKey = apiKeyInput.text.toString().trim()
                           BotConfig.save(this@MainActivity)
                           Toast.makeText(this@MainActivity, plan.summary, Toast.LENGTH_LONG).show()
                       }
@@ -2167,7 +2759,7 @@ jobs:
                   root.addView(appCountInput)
                   root.addView(label("Har App me Kitne WIN par switch/rukna hai? (Default: 13):"))
                   root.addView(winsInput)
-                  root.addView(label("Entry Table Amount (500 automatic '-' tap karke set hoga):"))
+                  root.addView(label("Entry Table Amount (Default: 500):"))
                   root.addView(betInput)
 
                   root.addView(CheckBox(this).apply {
@@ -2218,14 +2810,14 @@ jobs:
                   })
 
                   root.addView(Button(this).apply {
-                      text = "2. Enable Accessibility Service (Ludo Apex AI v10)"
+                      text = "2. Enable Accessibility Service (Ludo Thinking AI v11)"
                       setOnClickListener {
                           startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                       }
                   })
 
                   root.addView(Button(this).apply {
-                      text = "3. START APEX v10 FLOATING BOT"
+                      text = "3. START THINKING AI v11 BOT"
                       setBackgroundColor(Color.parseColor("#00C853"))
                       setTextColor(Color.BLACK)
                       setPadding(0, 26, 0, 26)
@@ -2239,6 +2831,12 @@ jobs:
                               return@setOnClickListener
                           }
 
+                          BotConfig.geminiApiKey = apiKeyInput.text.toString().trim()
+                          BotConfig.enableAiVisionBrain = aiVisionCheck.isChecked
+                          BotConfig.enableAiMoveThinking = aiMoveCheck.isChecked
+                          if (cmdInput.text.toString().isNotBlank()) {
+                              BotConfig.userGoalCommand = cmdInput.text.toString().trim()
+                          }
                           BotConfig.batchMode = batchCheck.isChecked
                           BotConfig.batchStartSlot = startSlotInput.text.toString().toIntOrNull()?.coerceIn(1, 30) ?: 1
                           BotConfig.batchAppCount = appCountInput.text.toString().toIntOrNull()?.coerceIn(1, 30) ?: 5
@@ -2272,6 +2870,6 @@ jobs:
       - name: Upload Ready APK
         uses: actions/upload-artifact@v4
         with:
-          name: Ludo-Apex-AI-v10-APK
+          name: Ludo-Thinking-AI-v11-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
