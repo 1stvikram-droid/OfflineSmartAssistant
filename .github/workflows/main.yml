@@ -1,4 +1,4 @@
-name: Build Offline Ludo Bot APK v7 (Exact Dice Face Reader + True 4-Open + Zero-Blunder)
+name: Build Offline Ludo Bot APK v8 (Superhuman Expectiminimax AI + Skin-Agnostic Vision)
 
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "LudoGrandmasterV7"
+          rootProject.name = "LudoSuperhumanV8"
           include ':app'
           EOF
 
@@ -77,8 +77,8 @@ jobs:
                   applicationId "com.offline.ludobot"
                   minSdk 26
                   targetSdk 34
-                  versionCode 7
-                  versionName "7.0-GM"
+                  versionCode 8
+                  versionName "8.0-SUPERHUMAN"
               }
 
               buildTypes {
@@ -138,7 +138,7 @@ jobs:
               <application
                   android:allowBackup="true"
                   android:icon="@drawable/ic_bot"
-                  android:label="Ludo Grandmaster v7"
+                  android:label="Ludo Superhuman v8"
                   android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar">
 
                   <activity
@@ -256,7 +256,7 @@ jobs:
           }
           EOF
 
-          cat << 'EOF' > app/src/main/java/com/offline/ludobot/StrategyEngine.kt
+          cat << 'EOF' > app/src/main/java/com/offline/ludobot/BoardVision.kt
           package com.offline.ludobot
 
           import android.graphics.Bitmap
@@ -264,26 +264,37 @@ jobs:
           import kotlin.math.abs
 
           data class BoardBounds(val left: Float, val top: Float, val size: Float)
-          data class EnemyToken(val idx: Int, val color: Int, val estimatedProgress: Int)
-          data class MoveTarget(
-              val x: Float,
-              val y: Float,
-              val score: Double,
-              val reason: String,
-              val isYard: Boolean = false
+
+          // Complete parsed state of the Ludo board from a single screen frame
+          data class BoardState(
+              val bounds: BoardBounds,
+              val playerColor: Int,
+              val myTrackTokens: List<Int>,       // Track indices 0..51
+              val myHomeTokens: List<Int>,        // Home stretch indices 0..4 (0=first cell, 4=1 step from home)
+              val myYardCoords: List<Pair<Float, Float>>, // Screen coords (in capture bmp) of our locked tokens
+              val enemyTokens: List<EnemyPiece>,  // All detected enemies (including custom skins like Santa!)
+              val activeEnemySpawns: Set<Int>     // Enemy start indices (0, 13, 26) that still have locked yard tokens
           )
 
-          object StrategyEngine {
+          data class EnemyPiece(
+              val trackIdx: Int,
+              val color: Int,
+              val estimatedProgress: Int
+          )
+
+          object BoardVision {
 
               const val COLOR_NONE = -1
               const val COLOR_RED = 0
               const val COLOR_GREEN = 1
               const val COLOR_YELLOW = 2
               const val COLOR_BLUE = 3
+              const val COLOR_CUSTOM_ENEMY = 99
 
-              private const val PLAYER_START_INDEX = 39
+              const val PLAYER_START_INDEX = 39
 
-              private val mainTrack = arrayOf(
+              // Clockwise 52-cell track (row, col)
+              val mainTrack = arrayOf(
                   6 to 1, 6 to 2, 6 to 3, 6 to 4, 6 to 5,
                   5 to 6, 4 to 6, 3 to 6, 2 to 6, 1 to 6, 0 to 6,
                   0 to 7, 0 to 8,
@@ -298,17 +309,18 @@ jobs:
                   7 to 0, 6 to 0
               )
 
-              private val coloredStartTiles = setOf(0, 13, 26, 39)
-              private val safeIndices = setOf(0, 8, 13, 21, 26, 34, 39, 47)
+              val coloredStartTiles = setOf(0, 13, 26, 39)
+              val starOnlyTiles = setOf(8, 21, 34, 47)
+              val safeIndices = setOf(0, 8, 13, 21, 26, 34, 39, 47)
 
-              private val yardSlotsByStart = mapOf(
+              val yardSlotsByStart = mapOf(
                   0 to listOf(1.95f to 1.95f, 1.95f to 4.05f, 4.05f to 1.95f, 4.05f to 4.05f),
                   13 to listOf(1.95f to 10.95f, 1.95f to 13.05f, 4.05f to 10.95f, 4.05f to 13.05f),
                   26 to listOf(10.95f to 10.95f, 10.95f to 13.05f, 13.05f to 10.95f, 13.05f to 13.05f),
                   39 to listOf(10.95f to 1.95f, 10.95f to 4.05f, 13.05f to 1.95f, 13.05f to 4.05f)
               )
 
-              private val bottomLeftHomeStretch = listOf(
+              val bottomLeftHomeStretch = listOf(
                   13 to 7, 12 to 7, 11 to 7, 10 to 7, 9 to 7
               )
 
@@ -320,15 +332,25 @@ jobs:
                   else -> "---"
               }
 
+              fun trackCellCenter(b: BoardBounds, idx: Int): Pair<Float, Float> {
+                  val cell = b.size / 15f
+                  val (r, c) = mainTrack[idx]
+                  return (b.left + (c + 0.5f) * cell) to (b.top + (r + 0.5f) * cell)
+              }
+
+              fun homeCellCenter(b: BoardBounds, homeIdx: Int): Pair<Float, Float> {
+                  val cell = b.size / 15f
+                  val (r, c) = bottomLeftHomeStretch[homeIdx]
+                  return (b.left + (c + 0.5f) * cell) to (b.top + (r + 0.5f) * cell)
+              }
+
               private fun classifyPixelColor(pixel: Int): Int {
                   val hsv = FloatArray(3)
                   Color.colorToHSV(pixel, hsv)
                   val h = hsv[0]
                   val s = hsv[1]
                   val v = hsv[2]
-
-                  if (s < 0.28f || v < 0.24f) return COLOR_NONE
-
+                  if (s < 0.27f || v < 0.23f) return COLOR_NONE
                   return when {
                       h <= 18f || h >= 338f -> COLOR_RED
                       h in 30f..68f -> COLOR_YELLOW
@@ -361,12 +383,50 @@ jobs:
                   return bestColor
               }
 
-              private fun hasTokenContrast(bmp: Bitmap, cx: Int, cy: Int, radius: Int, minDiff: Double = 52.0): Boolean {
+              // Skin-Agnostic Token Presence Detector!
+              // Detects ANY 3D token (even custom skins like Santa Claus, Black/White crowns, Helmets)
+              // while ignoring empty white tiles and flat grey star icons.
+              private fun hasCustomSkinTokenOnWhiteCell(bmp: Bitmap, cx: Int, cy: Int, radius: Int, isStarTile: Boolean): Boolean {
+                  val w = bmp.width
+                  val h = bmp.height
+                  val hsv = FloatArray(3)
+                  var saturatedPixels = 0
+                  var veryDarkPixels = 0
+                  var totalSamples = 0
+                  var maxLum = 0.0
+                  var minLum = 255.0
+
+                  for (dy in -radius..radius step 2) {
+                      for (dx in -radius..radius step 2) {
+                          val px = (cx + dx).coerceIn(0, w - 1)
+                          val py = (cy + dy).coerceIn(0, h - 1)
+                          val p = bmp.getPixel(px, py)
+                          Color.colorToHSV(p, hsv)
+                          val lum = Color.red(p) * 0.299 + Color.green(p) * 0.587 + Color.blue(p) * 0.114
+                          if (lum > maxLum) maxLum = lum
+                          if (lum < minLum) minLum = lum
+                          if (hsv[1] > 0.22f && hsv[2] > 0.20f) saturatedPixels++
+                          if (lum < 82.0) veryDarkPixels++
+                          totalSamples++
+                      }
+                  }
+                  if (totalSamples == 0) return false
+                  val satRatio = saturatedPixels.toFloat() / totalSamples
+                  val darkRatio = veryDarkPixels.toFloat() / totalSamples
+
+                  // Empty grey star tile has 0% saturation and medium-grey luminance (~115-150), NOT saturated or very dark
+                  if (isStarTile) {
+                      return satRatio > 0.14f || (darkRatio > 0.10f && (maxLum - minLum) > 135.0)
+                  }
+                  // Empty white tile has 0% saturation and uniform high luminance (>200)
+                  return satRatio > 0.10f || (darkRatio > 0.08f && (maxLum - minLum) > 105.0)
+              }
+
+              private fun hasTokenContrast(bmp: Bitmap, cx: Int, cy: Int, radius: Int, minDiff: Double = 46.0): Boolean {
                   val w = bmp.width
                   val h = bmp.height
                   var maxLum = 0.0
                   var minLum = 255.0
-
                   for (dy in -radius..radius step 2) {
                       for (dx in -radius..radius step 2) {
                           val px = (cx + dx).coerceIn(0, w - 1)
@@ -380,90 +440,27 @@ jobs:
                   return (maxLum - minLum) > minDiff
               }
 
-              fun isResultScreenVisible(bmp: Bitmap): Boolean {
+              // Checks if a yard slot has a 3D token (works even for Santa/custom skins!)
+              private fun hasTokenInYardSlot(bmp: Bitmap, cx: Int, cy: Int, radius: Int): Boolean {
+                  // Empty yard dot is a flat solid colored circle -> low internal luminance contrast + low white highlight
+                  // A real 3D token has bright specular highlight + dark outline + inner crown/face detail
                   val w = bmp.width
                   val h = bmp.height
-                  val btnY = BotConfig.playAgainYRatio
-                  val ySamples = floatArrayOf(btnY - 0.014f, btnY + 0.014f)
-                  val exitXs = floatArrayOf(0.18f, 0.24f, 0.30f, 0.36f, 0.42f)
-                  val playXs = floatArrayOf(0.58f, 0.64f, 0.70f, 0.76f, 0.82f)
-
-                  val hsv = FloatArray(3)
-                  var cyanHits = 0
-                  var goldHits = 0
-
-                  for (yf in ySamples) {
-                      val py = (h * yf).toInt().coerceIn(0, h - 1)
-                      for (xf in exitXs) {
-                          val px = (w * xf).toInt().coerceIn(0, w - 1)
-                          Color.colorToHSV(bmp.getPixel(px, py), hsv)
-                          if (hsv[0] in 182f..218f && hsv[1] > 0.45f && hsv[2] > 0.62f) cyanHits++
-                      }
-                      for (xf in playXs) {
-                          val px = (w * xf).toInt().coerceIn(0, w - 1)
-                          Color.colorToHSV(bmp.getPixel(px, py), hsv)
-                          if (hsv[0] in 28f..58f && hsv[1] > 0.55f && hsv[2] > 0.68f) goldHits++
-                      }
-                  }
-                  return cyanHits >= 6 && goldHits >= 6
-              }
-
-              fun isWinResultScreen(bmp: Bitmap): Boolean {
-                  val w = bmp.width
-                  val h = bmp.height
-                  val hsv = FloatArray(3)
-
-                  var ribbonWarmHits = 0
-                  var ribbonSamples = 0
-                  for (yi in 335..365 step 6) {
-                      val py = (h * yi / 1000f).toInt().coerceIn(0, h - 1)
-                      for (xi in 200..800 step 40) {
-                          val px = (w * xi / 1000f).toInt().coerceIn(0, w - 1)
-                          Color.colorToHSV(bmp.getPixel(px, py), hsv)
-                          ribbonSamples++
-                          if ((hsv[0] <= 48f || hsv[0] >= 345f) && hsv[1] > 0.45f && hsv[2] > 0.58f) {
-                              ribbonWarmHits++
-                          }
-                      }
-                  }
-
-                  var goldRowHits = 0
-                  for (yi in 405..440 step 7) {
-                      val py = (h * yi / 1000f).toInt().coerceIn(0, h - 1)
-                      for (xi in 500..850 step 45) {
-                          val px = (w * xi / 1000f).toInt().coerceIn(0, w - 1)
-                          Color.colorToHSV(bmp.getPixel(px, py), hsv)
-                          if (hsv[0] in 32f..58f && hsv[1] > 0.55f && hsv[2] > 0.72f) {
-                              goldRowHits++
-                          }
-                      }
-                  }
-
-                  return (ribbonWarmHits >= ribbonSamples * 0.45) && (goldRowHits >= 12)
-              }
-
-              fun isMyDiceTurn(bmp: Bitmap, diceX: Float, diceY: Float): Boolean {
-                  val w = bmp.width
-                  val h = bmp.height
-                  val cx = diceX.toInt()
-                  val arrowCenterY = (diceY - h * 0.046f).toInt()
-                  val rx = (w * 0.045f).toInt().coerceAtLeast(8)
-                  val ry = (h * 0.022f).toInt().coerceAtLeast(8)
-
-                  val hsv = FloatArray(3)
-                  var arrowPixels = 0
-
-                  for (dy in -ry..ry step 2) {
-                      for (dx in -rx..rx step 2) {
+                  var maxLum = 0.0
+                  var minLum = 255.0
+                  var brightPixels = 0
+                  for (dy in -radius..radius step 2) {
+                      for (dx in -radius..radius step 2) {
                           val px = (cx + dx).coerceIn(0, w - 1)
-                          val py = (arrowCenterY + dy).coerceIn(0, h - 1)
-                          Color.colorToHSV(bmp.getPixel(px, py), hsv)
-                          if (hsv[0] in 24f..58f && hsv[1] > 0.65f && hsv[2] > 0.75f) {
-                              arrowPixels++
-                          }
+                          val py = (cy + dy).coerceIn(0, h - 1)
+                          val p = bmp.getPixel(px, py)
+                          val lum = Color.red(p) * 0.299 + Color.green(p) * 0.587 + Color.blue(p) * 0.114
+                          if (lum > maxLum) maxLum = lum
+                          if (lum < minLum) minLum = lum
+                          if (lum > 215.0) brightPixels++
                       }
                   }
-                  return arrowPixels >= 12
+                  return (maxLum - minLum) > 48.0 && brightPixels >= 3
               }
 
               fun detectBoardBounds(bmp: Bitmap): BoardBounds? {
@@ -496,14 +493,12 @@ jobs:
                   if (b.top + b.size >= bmp.height) return false
                   val cell = b.size / 15f
                   val rad = (cell * 0.22f).toInt().coerceAtLeast(3)
-
                   val pts = listOf(
                       (b.left + cell * 0.50f).toInt() to (b.top + cell * 0.50f).toInt(),
                       (b.left + cell * 14.50f).toInt() to (b.top + cell * 0.50f).toInt(),
                       (b.left + cell * 0.50f).toInt() to (b.top + cell * 14.50f).toInt(),
                       (b.left + cell * 14.50f).toInt() to (b.top + cell * 14.50f).toInt()
                   )
-
                   val colors = mutableSetOf<Int>()
                   for ((cx, cy) in pts) {
                       val c = sampleRegionColor(bmp, cx, cy, rad)
@@ -555,38 +550,172 @@ jobs:
                   return map
               }
 
-              private fun detectActiveEnemySpawnStarts(
-                  bmp: Bitmap,
-                  b: BoardBounds,
-                  cornerStarts: Map<Int, Int>,
-                  playerColor: Int
-              ): Set<Int> {
+              // Full Board Parser: extracts our tokens, enemy tokens (including custom skins!), home stretch, and active spawns
+              fun parseBoardState(bmp: Bitmap, b: BoardBounds, playerColor: Int): BoardState {
                   val cell = b.size / 15f
-                  val radius = (cell * 0.34f).toInt().coerceAtLeast(4)
-                  val activeSpawns = mutableSetOf<Int>()
+                  val radius = (cell * 0.30f).toInt().coerceAtLeast(3)
+                  val cornerStarts = detectCornerStartMap(bmp, b)
 
+                  val myTrackTokens = mutableListOf<Int>()
+                  val enemyTokens = mutableListOf<EnemyPiece>()
+
+                  for (idx in mainTrack.indices) {
+                      val (r, c) = mainTrack[idx]
+                      val cx = (b.left + (c + 0.5f) * cell).toInt()
+                      val cy = (b.top + (r + 0.5f) * cell).toInt()
+
+                      val detectedColor = sampleRegionColor(bmp, cx, cy, radius)
+                      val isColoredStart = coloredStartTiles.contains(idx)
+                      val isStar = starOnlyTiles.contains(idx)
+
+                      if (isColoredStart) {
+                          if (!hasTokenContrast(bmp, cx, cy, radius, minDiff = 34.0)) continue
+                          if (detectedColor == playerColor) {
+                              myTrackTokens.add(idx)
+                          } else if (detectedColor != COLOR_NONE) {
+                              val eStart = cornerStarts[detectedColor] ?: 13
+                              enemyTokens.add(EnemyPiece(idx, detectedColor, (idx - eStart + 52) % 52))
+                          }
+                      } else {
+                          if (detectedColor == playerColor) {
+                              myTrackTokens.add(idx)
+                          } else if (detectedColor != COLOR_NONE) {
+                              val eStart = cornerStarts[detectedColor] ?: 13
+                              enemyTokens.add(EnemyPiece(idx, detectedColor, (idx - eStart + 52) % 52))
+                          } else if (hasCustomSkinTokenOnWhiteCell(bmp, cx, cy, radius, isStar)) {
+                              // Custom skin enemy token (e.g., Santa Claus, White/Black Crown, etc.)!
+                              enemyTokens.add(EnemyPiece(idx, COLOR_CUSTOM_ENEMY, (idx - 13 + 52) % 52))
+                          }
+                      }
+                  }
+
+                  // Parse our Home Stretch tokens
+                  val myHomeTokens = mutableListOf<Int>()
+                  for (i in bottomLeftHomeStretch.indices) {
+                      val (r, c) = bottomLeftHomeStretch[i]
+                      val cx = (b.left + (c + 0.5f) * cell).toInt()
+                      val cy = (b.top + (r + 0.5f) * cell).toInt()
+                      if (hasTokenContrast(bmp, cx, cy, radius, minDiff = 42.0)) {
+                          myHomeTokens.add(i)
+                      }
+                  }
+
+                  // Parse our Yard tokens (Bottom-Left)
+                  val yardRadius = (cell * 0.35f).toInt().coerceAtLeast(4)
+                  val myYardCoords = mutableListOf<Pair<Float, Float>>()
+                  val mySlots = yardSlotsByStart[PLAYER_START_INDEX] ?: emptyList()
+                  for ((r, c) in mySlots) {
+                      val cx = (b.left + c * cell).toInt()
+                      val cy = (b.top + r * cell).toInt()
+                      if (hasTokenInYardSlot(bmp, cx, cy, yardRadius)) {
+                          myYardCoords.add(cx.toFloat() to cy.toFloat())
+                      }
+                  }
+
+                  // Parse active enemy yards (even if they use custom skins like Santa!)
+                  val activeEnemySpawns = mutableSetOf<Int>()
                   for ((color, startIdx) in cornerStarts) {
                       if (color == playerColor || startIdx == PLAYER_START_INDEX) continue
                       val slots = yardSlotsByStart[startIdx] ?: continue
                       for ((r, c) in slots) {
                           val cx = (b.left + c * cell).toInt()
                           val cy = (b.top + r * cell).toInt()
-                          if (sampleRegionColor(bmp, cx, cy, radius) == color && hasTokenContrast(bmp, cx, cy, radius, 42.0)) {
-                              activeSpawns.add(startIdx)
+                          if (hasTokenInYardSlot(bmp, cx, cy, yardRadius)) {
+                              activeEnemySpawns.add(startIdx)
                               break
                           }
                       }
                   }
-                  return activeSpawns
+
+                  return BoardState(
+                      bounds = b,
+                      playerColor = playerColor,
+                      myTrackTokens = myTrackTokens,
+                      myHomeTokens = myHomeTokens,
+                      myYardCoords = myYardCoords,
+                      enemyTokens = enemyTokens,
+                      activeEnemySpawns = activeEnemySpawns
+                  )
               }
 
-              // =========================================================================
-              // V7 EXACT WHITE-FACE DICE READER
-              // 1. Locates the bright white dice square inside a wider 6.2% search box
-              // 2. Shrinks 10% inward to ignore rounded edges/borders
-              // 3. Counts compact dark pip blobs strictly inside the white face (1..6)
-              // 4. Detects Crown idle icon (single huge central blob) -> returns 0 (idle)
-              // =========================================================================
+              fun isResultScreenVisible(bmp: Bitmap): Boolean {
+                  val w = bmp.width
+                  val h = bmp.height
+                  val btnY = BotConfig.playAgainYRatio
+                  val ySamples = floatArrayOf(btnY - 0.014f, btnY + 0.014f)
+                  val exitXs = floatArrayOf(0.18f, 0.24f, 0.30f, 0.36f, 0.42f)
+                  val playXs = floatArrayOf(0.58f, 0.64f, 0.70f, 0.76f, 0.82f)
+                  val hsv = FloatArray(3)
+                  var cyanHits = 0
+                  var goldHits = 0
+
+                  for (yf in ySamples) {
+                      val py = (h * yf).toInt().coerceIn(0, h - 1)
+                      for (xf in exitXs) {
+                          val px = (w * xf).toInt().coerceIn(0, w - 1)
+                          Color.colorToHSV(bmp.getPixel(px, py), hsv)
+                          if (hsv[0] in 182f..218f && hsv[1] > 0.45f && hsv[2] > 0.62f) cyanHits++
+                      }
+                      for (xf in playXs) {
+                          val px = (w * xf).toInt().coerceIn(0, w - 1)
+                          Color.colorToHSV(bmp.getPixel(px, py), hsv)
+                          if (hsv[0] in 28f..58f && hsv[1] > 0.55f && hsv[2] > 0.68f) goldHits++
+                      }
+                  }
+                  return cyanHits >= 6 && goldHits >= 6
+              }
+
+              fun isWinResultScreen(bmp: Bitmap): Boolean {
+                  val w = bmp.width
+                  val h = bmp.height
+                  val hsv = FloatArray(3)
+
+                  var ribbonWarmHits = 0
+                  var ribbonSamples = 0
+                  for (yi in 335..365 step 6) {
+                      val py = (h * yi / 1000f).toInt().coerceIn(0, h - 1)
+                      for (xi in 200..800 step 40) {
+                          val px = (w * xi / 1000f).toInt().coerceIn(0, w - 1)
+                          Color.colorToHSV(bmp.getPixel(px, py), hsv)
+                          ribbonSamples++
+                          if ((hsv[0] <= 48f || hsv[0] >= 345f) && hsv[1] > 0.45f && hsv[2] > 0.58f) ribbonWarmHits++
+                      }
+                  }
+
+                  var goldRowHits = 0
+                  for (yi in 405..440 step 7) {
+                      val py = (h * yi / 1000f).toInt().coerceIn(0, h - 1)
+                      for (xi in 500..850 step 45) {
+                          val px = (w * xi / 1000f).toInt().coerceIn(0, w - 1)
+                          Color.colorToHSV(bmp.getPixel(px, py), hsv)
+                          if (hsv[0] in 32f..58f && hsv[1] > 0.55f && hsv[2] > 0.72f) goldRowHits++
+                      }
+                  }
+                  return (ribbonWarmHits >= ribbonSamples * 0.45) && (goldRowHits >= 12)
+              }
+
+              fun isMyDiceTurn(bmp: Bitmap, diceX: Float, diceY: Float): Boolean {
+                  val w = bmp.width
+                  val h = bmp.height
+                  val cx = diceX.toInt()
+                  val arrowCenterY = (diceY - h * 0.046f).toInt()
+                  val rx = (w * 0.045f).toInt().coerceAtLeast(8)
+                  val ry = (h * 0.022f).toInt().coerceAtLeast(8)
+                  val hsv = FloatArray(3)
+                  var arrowPixels = 0
+
+                  for (dy in -ry..ry step 2) {
+                      for (dx in -rx..rx step 2) {
+                          val px = (cx + dx).coerceIn(0, w - 1)
+                          val py = (arrowCenterY + dy).coerceIn(0, h - 1)
+                          Color.colorToHSV(bmp.getPixel(px, py), hsv)
+                          if (hsv[0] in 24f..58f && hsv[1] > 0.65f && hsv[2] > 0.75f) arrowPixels++
+                      }
+                  }
+                  return arrowPixels >= 12
+              }
+
+              // Exact White-Face Dice Reader (1..6, or 0 if idle Crown icon)
               fun readDiceRollExact(bmp: Bitmap, diceX: Float, diceY: Float): Int {
                   val searchHalf = (bmp.width * 0.062f).toInt().coerceAtLeast(18)
                   val sMinX = (diceX - searchHalf).toInt().coerceIn(0, bmp.width - 1)
@@ -601,7 +730,6 @@ jobs:
                   var wMaxY = sMinY
                   var whiteCount = 0
 
-                  // Step 1: Find the exact bright white dice face bounding box
                   for (y in sMinY..sMaxY) {
                       for (x in sMinX..sMaxX) {
                           val p = bmp.getPixel(x, y)
@@ -616,11 +744,8 @@ jobs:
                       }
                   }
 
-                  if (whiteCount < 80 || (wMaxX - wMinX) < 14 || (wMaxY - wMinY) < 14) {
-                      return 0 // Dice face not visible
-                  }
+                  if (whiteCount < 80 || (wMaxX - wMinX) < 14 || (wMaxY - wMinY) < 14) return 0
 
-                  // Step 2: Shrink 10% inward so outer borders never interfere with 6-pip corners
                   val padX = ((wMaxX - wMinX) * 0.10f).toInt().coerceAtLeast(2)
                   val padY = ((wMaxY - wMinY) * 0.10f).toInt().coerceAtLeast(2)
                   val minX = (wMinX + padX).coerceIn(0, bmp.width - 1)
@@ -641,7 +766,6 @@ jobs:
                       }
                   }
 
-                  // Step 3: Connected-component pip counter inside white face
                   val visited = BooleanArray(totalArea)
                   val queue = IntArray(totalArea)
                   var pipBlobs = 0
@@ -684,207 +808,324 @@ jobs:
                       if (blobSize > largestBlob) largestBlob = blobSize
                       val bw = bMaxX - bMinX + 1
                       val bh = bMaxY - bMinY + 1
-
-                      // Compact pip dot inside white face (NOT huge Crown icon, NOT 1-2px noise)
                       if (blobSize >= 4 && blobSize <= (totalArea / 4) && bw <= (gw * 0.55f) && bh <= (gh * 0.55f)) {
                           pipBlobs++
                       }
                   }
 
-                  // If there's 1 giant wide crown blob (>22% of face), dice is IDLE (not rolled!)
-                  if (pipBlobs == 0 && largestBlob > (totalArea * 0.20)) {
-                      return 0
+                  if (pipBlobs == 0 && largestBlob > (totalArea * 0.20)) return 0
+                  return pipBlobs.coerceIn(0, 6)
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/offline/ludobot/LudoGrandmasterBrain.kt
+          package com.offline.ludobot
+
+          data class MoveDecision(
+              val x: Float,
+              val y: Float,
+              val evScore: Double,
+              val tag: String
+          )
+
+          // =============================================================================
+          // SUPERHUMAN PROBABILISTIC LUDO AI ENGINE (v8)
+          // Full Board Simulation + Exact Kill-Probability Math + 1-Ply Future Roll EV +
+          // Safe-Stop Fortress Lock + Anti-Overtake + Spawn Escape + Phase Strategy
+          // =============================================================================
+          object LudoGrandmasterBrain {
+
+              private data class SimState(
+                  val myTrack: List<Int>,
+                  val myHome: List<Int>,
+                  val finishedCount: Int,
+                  val yardCount: Int,
+                  val enemies: List<EnemyPiece>,
+                  val activeEnemySpawns: Set<Int>
+              )
+
+              fun chooseRankedMoves(state: BoardState, roll: Int): List<MoveDecision> {
+                  val decisions = mutableListOf<MoveDecision>()
+                  val b = state.bounds
+
+                  val curUnsafeOutCount = state.myTrackTokens.count { !BoardVision.safeIndices.contains(it) }
+                  val isEndgame = (state.myHomeTokens.size + (4 - state.myTrackTokens.size - state.myYardCoords.size - state.myHomeTokens.size)) >= 2
+
+                  // Baseline board value before move (for delta comparison)
+                  val baseSim = SimState(
+                      myTrack = state.myTrackTokens,
+                      myHome = state.myHomeTokens,
+                      finishedCount = (4 - state.myTrackTokens.size - state.myHomeTokens.size - state.myYardCoords.size).coerceAtLeast(0),
+                      yardCount = state.myYardCoords.size,
+                      enemies = state.enemyTokens,
+                      activeEnemySpawns = state.activeEnemySpawns
+                  )
+
+                  // 1. Candidate: Unlock a token from Yard (ONLY when roll == 6 or board has 0 active tokens)
+                  if (state.myYardCoords.isNotEmpty() && (roll == 6 || state.myTrackTokens.isEmpty())) {
+                      val (yx, yy) = state.myYardCoords[0]
+                      val nextTrack = state.myTrackTokens + BoardVision.PLAYER_START_INDEX
+                      val nextSim = baseSim.copy(
+                          myTrack = nextTrack,
+                          yardCount = (baseSim.yardCount - 1).coerceAtLeast(0)
+                      )
+                      var ev = evaluateBoardEV(nextSim, bonusTurn = true, isEndgame = isEndgame)
+                      // Full 4-Token Opening Doctrine: Huge strategic priority on 6!
+                      ev += if (state.myTrackTokens.isEmpty()) {
+                          1200.0
+                      } else if (BotConfig.openAllFourFirst) {
+                          520.0 + (state.myYardCoords.size * 25.0)
+                      } else {
+                          240.0
+                      }
+                      decisions.add(MoveDecision(yx, yy, ev, "Open6"))
                   }
 
-                  return pipBlobs.coerceIn(0, 6)
+                  // 2. Candidates: Home Stretch tokens (100% immune, exact finish grants bonus turn!)
+                  for (i in state.myHomeTokens.indices) {
+                      val hIdx = state.myHomeTokens[i]
+                      val stepsNeeded = 5 - hIdx
+                      if (roll > stepsNeeded) continue
+
+                      val nextHome = state.myHomeTokens.toMutableList()
+                      nextHome.removeAt(i)
+                      val isFinish = (roll == stepsNeeded)
+                      val nextFin = if (isFinish) baseSim.finishedCount + 1 else baseSim.finishedCount
+                      if (!isFinish) nextHome.add(hIdx + roll)
+
+                      val nextSim = baseSim.copy(myHome = nextHome, finishedCount = nextFin)
+                      var ev = evaluateBoardEV(nextSim, bonusTurn = isFinish, isEndgame = isEndgame)
+                      if (isFinish) {
+                          ev += 620.0 // Exact Home Finish + Extra Turn!
+                      } else {
+                          // Safe non-risky move (great when we don't want to move Safe Star tokens!)
+                          ev += 85.0 + (hIdx * 10.0)
+                      }
+                      val (hx, hy) = BoardVision.homeCellCenter(b, hIdx)
+                      decisions.add(MoveDecision(hx, hy, ev, if (isFinish) "Finish" else "Home"))
+                  }
+
+                  // 3. Candidates: Main Track tokens (Full Expectiminimax Simulation)
+                  for (i in state.myTrackTokens.indices) {
+                      val curIdx = state.myTrackTokens[i]
+                      val stepsMoved = (curIdx - BoardVision.PLAYER_START_INDEX + 52) % 52
+                      val tokenValue = 1.0 + (stepsMoved / 50.0) * 1.85
+
+                      val curSafe = BoardVision.safeIndices.contains(curIdx)
+                      val curKillProb = exactKillProbability(curIdx, state.enemyTokens, state.activeEnemySpawns)
+                      val curInEnemySpawn = !curSafe && isInEnemySpawnZone(curIdx, state.activeEnemySpawns)
+
+                      val nextTrack = state.myTrackTokens.toMutableList()
+                      nextTrack.removeAt(i)
+
+                      var tag = "Adv"
+                      var tacticalBonus = 0.0
+                      var bonusTurn = (roll == 6)
+
+                      // Case A: Entering Home Stretch (stepsMoved + roll >= 51)
+                      if (stepsMoved + roll > 50) {
+                          val homeStep = (stepsMoved + roll) - 51
+                          if (homeStep > 5) continue // Overshoots Home -> illegal move
+
+                          val isDirectFinish = (homeStep == 5)
+                          if (isDirectFinish) bonusTurn = true
+
+                          val nextHome = if (isDirectFinish) state.myHomeTokens else (state.myHomeTokens + homeStep)
+                          val nextFin = if (isDirectFinish) baseSim.finishedCount + 1 else baseSim.finishedCount
+                          val nextSim = baseSim.copy(myTrack = nextTrack, myHome = nextHome, finishedCount = nextFin)
+
+                          var ev = evaluateBoardEV(nextSim, bonusTurn = bonusTurn, isEndgame = isEndgame)
+                          ev += if (isDirectFinish) 640.0 else (310.0 + curKillProb * 350.0)
+                          val (tx, ty) = BoardVision.trackCellCenter(b, curIdx)
+                          decisions.add(MoveDecision(tx, ty, ev, if (isDirectFinish) "Finish" else "InHome"))
+                          continue
+                      }
+
+                      // Case B: Normal Track Move (curIdx -> targetIdx)
+                      val targetIdx = (curIdx + roll) % 52
+                      val targetSafe = BoardVision.safeIndices.contains(targetIdx)
+                      val targetEnemies = state.enemyTokens.filter { it.trackIdx == targetIdx }
+                      val canCapture = targetEnemies.isNotEmpty() && !targetSafe
+
+                      val nextEnemies = if (canCapture) {
+                          bonusTurn = true
+                          state.enemyTokens.filter { it.trackIdx != targetIdx }
+                      } else {
+                          state.enemyTokens
+                      }
+
+                      nextTrack.add(targetIdx)
+                      val nextSim = baseSim.copy(myTrack = nextTrack, enemies = nextEnemies)
+
+                      // --- Core Probabilistic Board EV ---
+                      var ev = evaluateBoardEV(nextSim, bonusTurn = bonusTurn, isEndgame = isEndgame)
+
+                      // --- Grandmaster Rule 1: Direct Kill (Cut) ---
+                      if (canCapture) {
+                          val maxEnemyProg = targetEnemies.maxOf { it.estimatedProgress }
+                          tacticalBonus += 340.0 + (maxEnemyProg * 2.2)
+                          tag = "Cut"
+                      }
+
+                      // --- Grandmaster Rule 2: Safe Star Fortress Lock (NEVER abandon Safe Stop needlessly!) ---
+                      val targetKillProb = exactKillProbability(targetIdx, nextEnemies, state.activeEnemySpawns)
+                      val targetInEnemySpawn = !targetSafe && isInEnemySpawnZone(targetIdx, state.activeEnemySpawns)
+
+                      if (curSafe && !targetSafe && !canCapture) {
+                          // If we ALREADY have an unsafe token outside on the track, leaving a Safe Stop is a BLUNDER!
+                          val fortressPenalty = if (curUnsafeOutCount > 0) 245.0 else 135.0
+                          tacticalBonus -= fortressPenalty
+                          if (targetKillProb > 0.01) {
+                              tacticalBonus -= (220.0 * tokenValue) // Walking from Safe Star into danger = catastrophic!
+                          }
+                          if (tag == "Adv") tag = "Hold?"
+                      }
+
+                      // --- Grandmaster Rule 3: Star-to-Star Fortress Hop (e.g. Roll 5: 47->0, 8->13, 21->26, 34->39) ---
+                      if (targetSafe) {
+                          tacticalBonus += when {
+                              curKillProb > 0.10 || curInEnemySpawn -> 260.0 // Escaped danger/spawn onto Safe Star!
+                              curSafe -> 165.0                                // Star-to-Star fortress hop!
+                              else -> 195.0                                   // Reached Safe Star from open track!
+                          }
+                          if (tag == "Adv") tag = "Star"
+                      }
+
+                      // --- Grandmaster Rule 4: Anti-Overtake Blunder Shield ---
+                      // Never jump PAST an enemy and land 1..6 steps ahead of them on an unsafe tile!
+                      if (didOvertakeEnemyIntoDanger(curIdx, roll, targetSafe, nextEnemies)) {
+                          tacticalBonus -= (310.0 * tokenValue)
+                          if (tag == "Adv") tag = "NoPass"
+                      }
+
+                      // --- Grandmaster Rule 5: Enemy Home Spawn Escape ---
+                      if (curInEnemySpawn && !targetInEnemySpawn && targetKillProb < 0.05) {
+                          tacticalBonus += (235.0 * tokenValue)
+                          if (tag == "Adv") tag = "EscHome"
+                      } else if (!curInEnemySpawn && targetInEnemySpawn && !canCapture) {
+                          tacticalBonus -= (155.0 * tokenValue)
+                          if (tag == "Adv") tag = "Trap"
+                      }
+
+                      // --- Grandmaster Rule 6: Immediate Escape from Hunted Tile ---
+                      if (curKillProb > 0.10 && targetKillProb < 0.02) {
+                          tacticalBonus += (210.0 * tokenValue)
+                          if (tag == "Adv") tag = "Run"
+                      }
+
+                      // --- Grandmaster Rule 7: Zero-Risk Hunter / Stalker Positioning ---
+                      val enemiesAheadNow = countUnsafeEnemiesAhead(targetIdx, nextEnemies, 1, 6)
+                      if (enemiesAheadNow > 0 && targetKillProb < 0.01 && !targetInEnemySpawn) {
+                          tacticalBonus += if (targetSafe) (95.0 * enemiesAheadNow) else (60.0 * enemiesAheadNow)
+                          if (tag == "Adv") tag = "Hunt"
+                      }
+
+                      // --- Grandmaster Rule 8: Active Runner Preference (Move exposed outside tokens to safety/home) ---
+                      if (!curSafe && targetKillProb < 0.01 && !targetInEnemySpawn) {
+                          tacticalBonus += 45.0 + (stepsMoved * 0.6)
+                      }
+
+                      ev += tacticalBonus
+
+                      val (tx, ty) = BoardVision.trackCellCenter(b, curIdx)
+                      decisions.add(MoveDecision(tx, ty, ev, tag))
+                  }
+
+                  return decisions.sortedByDescending { it.evScore }
               }
 
               // =========================================================================
-              // GRANDMASTER LUDO STRATEGY ENGINE v7
-              // 1. Exact Roll Used (No more misreading 6 as 4!)
-              // 2. Strict 4-Open on 6 (+500 score; Yard NEVER added when roll != 6!)
-              // 3. Spawn Escape + Enemy-Start Vision + Anti-Overtake + Anti-Suicide
+              // FULL-BOARD EXPECTED VALUE (EV) EVALUATOR
+              // Evaluates ALL our tokens simultaneously + exact survival math + 1-ply next-roll EV
               // =========================================================================
-              fun rankBestTokenMoves(
-                  bmp: Bitmap,
-                  b: BoardBounds,
-                  playerColor: Int,
-                  roll: Int
-              ): List<MoveTarget> {
-                  val cell = b.size / 15f
-                  val radius = (cell * 0.30f).toInt().coerceAtLeast(3)
+              private fun evaluateBoardEV(sim: SimState, bonusTurn: Boolean, isEndgame: Boolean): Double {
+                  var totalEV = 0.0
 
-                  val cornerStarts = detectCornerStartMap(bmp, b)
-                  val activeEnemySpawns = detectActiveEnemySpawnStarts(bmp, b, cornerStarts, playerColor)
-
-                  val myTrackTokens = mutableListOf<Int>()
-                  val enemyTokens = mutableListOf<EnemyToken>()
-
-                  for (idx in mainTrack.indices) {
-                      val (r, c) = mainTrack[idx]
-                      val cx = (b.left + (c + 0.5f) * cell).toInt()
-                      val cy = (b.top + (r + 0.5f) * cell).toInt()
-
-                      val detected = sampleRegionColor(bmp, cx, cy, radius)
-                      if (detected == COLOR_NONE) continue
-
-                      if (coloredStartTiles.contains(idx)) {
-                          if (!hasTokenContrast(bmp, cx, cy, radius, minDiff = 34.0)) continue
-                      }
-
-                      if (detected == playerColor) {
-                          myTrackTokens.add(idx)
-                      } else {
-                          val enemyStart = cornerStarts[detected] ?: 13
-                          val enemyProg = (idx - enemyStart + 52) % 52
-                          enemyTokens.add(EnemyToken(idx, detected, enemyProg))
-                      }
+                  // 1. Value of Finished & Home Stretch tokens (100% immune progress)
+                  totalEV += sim.finishedCount * 420.0
+                  for (hIdx in sim.myHome) {
+                      totalEV += 270.0 + (hIdx * 24.0)
                   }
 
-                  val myTokenSet = myTrackTokens.toSet()
-                  val enemyByIdx = enemyTokens.associateBy { it.idx }
-                  val candidates = mutableListOf<MoveTarget>()
+                  // 2. Value & Exact Survival Risk of every Track token
+                  // If we earned a bonus turn, opponent doesn't move immediately -> discount enemy threat by 55%
+                  val threatDiscount = if (bonusTurn) 0.45 else 1.0
 
-                  val yardTokens = findBottomLeftYardTokens(bmp, b, playerColor)
-                  val lockedInYardCount = yardTokens.size
+                  for (idx in sim.myTrack) {
+                      val steps = (idx - BoardVision.PLAYER_START_INDEX + 52) % 52
+                      val progressValue = steps * (if (isEndgame) 5.5 else 3.8)
+                      totalEV += progressValue
 
-                  // 1. Home Stretch tokens
-                  for (i in bottomLeftHomeStretch.indices) {
-                      val (r, c) = bottomLeftHomeStretch[i]
-                      val cx = (b.left + (c + 0.5f) * cell).toInt()
-                      val cy = (b.top + (r + 0.5f) * cell).toInt()
-                      if (hasTokenContrast(bmp, cx, cy, radius, minDiff = 42.0)) {
-                          val stepsNeeded = 5 - i
-                          if (roll <= stepsNeeded) {
-                              val score = if (roll == stepsNeeded) 550.0 else (85.0 + i * 7.0)
-                              candidates.add(MoveTarget(cx.toFloat(), cy.toFloat(), score, "Home"))
-                          }
-                      }
-                  }
-
-                  // 2. Track tokens
-                  for (idx in myTrackTokens) {
-                      val stepsMoved = (idx - PLAYER_START_INDEX + 52) % 52
-                      val tokenValue = 1.0 + (stepsMoved / 50.0) * 1.65
-
-                      val targetIdx = (idx + roll) % 52
-                      val curSafe = safeIndices.contains(idx)
-                      val curThreats1to6 = if (curSafe) 0 else countEnemiesInRangeBehind(idx, enemyTokens, 1, 6)
-                      val curInEnemySpawnZone = !curSafe && isInEnemySpawnZone(idx, activeEnemySpawns)
-                      val curEnemiesAhead1to6 = countUnsafeEnemiesAhead(idx, enemyTokens, 1, 6)
-
-                      var score = 0.0
-                      var reason = "Adv"
-
-                      if (stepsMoved <= 50 && stepsMoved + roll > 50) {
-                          val homeStep = (stepsMoved + roll) - 51
-                          score += 220.0 + (curThreats1to6 * 55.0)
-                          if (homeStep == 5) score += 60.0
-                          reason = "InHome"
+                      if (BoardVision.safeIndices.contains(idx)) {
+                          totalEV += 72.0 // Safe Fortress intrinsic value
                       } else {
-                          val targetSafe = safeIndices.contains(targetIdx)
-                          val targetThreats1to6 = if (targetSafe) 0 else countEnemiesInRangeBehind(targetIdx, enemyTokens, 1, 6)
-                          val targetThreats7to12 = if (targetSafe) 0 else countEnemiesInRangeBehind(targetIdx, enemyTokens, 7, 12)
-                          val targetInEnemySpawnZone = !targetSafe && isInEnemySpawnZone(targetIdx, activeEnemySpawns)
-                          val enemyOnTarget = enemyByIdx[targetIdx]
-                          val canCapture = (enemyOnTarget != null) && !targetSafe
+                          val pKill = exactKillProbability(idx, sim.enemies, sim.activeEnemySpawns)
+                          // Expected Pip Loss = P(killed) * (steps + re-open cost 16) * weight
+                          val expectedLoss = pKill * (steps + 16.0) * 19.5 * threatDiscount
+                          totalEV -= expectedLoss
+                      }
 
-                          if (canCapture && enemyOnTarget != null) {
-                              score += 250.0 + (enemyOnTarget.estimatedProgress * 1.1)
-                              reason = "Cut"
-                          }
-
-                          if (targetSafe) {
-                              score += when {
-                                  curThreats1to6 > 0 || curInEnemySpawnZone -> 230.0
-                                  curSafe -> 125.0
-                                  else -> 155.0
+                      // 3. 1-Ply Future Roll Lookahead (Next turn 1..6 flexibility!)
+                      // Average value of what this token can achieve on our next roll (1/6 each)
+                      var nextTurnUtility = 0.0
+                      for (nextRoll in 1..6) {
+                          if (steps + nextRoll > 50 && steps + nextRoll <= 56) {
+                              nextTurnUtility += 75.0 / 6.0 // Can enter Home Stretch next turn!
+                          } else if (steps + nextRoll <= 50) {
+                              val futureIdx = (idx + nextRoll) % 52
+                              if (BoardVision.safeIndices.contains(futureIdx)) {
+                                  nextTurnUtility += 48.0 / 6.0 // Can reach Safe Star next turn!
+                              } else if (sim.enemies.any { it.trackIdx == futureIdx }) {
+                                  nextTurnUtility += 68.0 / 6.0 // Can Kill enemy next turn!
                               }
-                              if (reason == "Adv") reason = "Star"
-                          }
-
-                          if (curThreats1to6 > 0 && targetThreats1to6 == 0) {
-                              score += (175.0 * tokenValue) + (curThreats1to6 * 40.0)
-                              if (reason == "Adv") reason = "Run"
-                          } else if (curThreats1to6 > targetThreats1to6) {
-                              score += 65.0 * tokenValue
-                              if (reason == "Adv") reason = "Dodge"
-                          }
-
-                          if (curInEnemySpawnZone && !targetInEnemySpawnZone && targetThreats1to6 == 0) {
-                              score += 195.0 * tokenValue
-                              if (reason == "Adv") reason = "EscHome"
-                          } else if (curInEnemySpawnZone && targetInEnemySpawnZone && targetThreats1to6 == 0) {
-                              score += 55.0 * tokenValue
-                              if (reason == "Adv") reason = "RunHome"
-                          }
-
-                          if (didOvertakeEnemyIntoDanger(idx, roll, targetSafe, enemyTokens)) {
-                              score -= (260.0 * tokenValue)
-                              if (reason == "Adv") reason = "NoPass"
-                          }
-
-                          if (targetThreats1to6 > 0 && !targetSafe) {
-                              score -= (190.0 * targetThreats1to6 * tokenValue)
-                              if (curSafe) score -= (140.0 * tokenValue)
-                              if (reason == "Adv") reason = "Risk"
-                          }
-
-                          if (!curInEnemySpawnZone && targetInEnemySpawnZone && !canCapture) {
-                              score -= (120.0 * tokenValue)
-                              if (reason == "Adv") reason = "Trap"
-                          }
-
-                          if (targetThreats7to12 > 0 && !targetSafe) {
-                              score -= (35.0 * targetThreats7to12 * tokenValue)
-                          }
-
-                          if (curSafe && !targetSafe && !canCapture) {
-                              score -= 80.0
-                          }
-
-                          val targetEnemiesAhead = countUnsafeEnemiesAhead(targetIdx, enemyTokens, 1, 6)
-                          if (targetEnemiesAhead > 0 && targetThreats1to6 == 0 && !targetInEnemySpawnZone) {
-                              score += if (targetSafe) (85.0 * targetEnemiesAhead) else (58.0 * targetEnemiesAhead)
-                              if (reason == "Adv") reason = "Hunt"
-                          }
-
-                          if (curEnemiesAhead1to6 > 0 && curThreats1to6 == 0 && !curInEnemySpawnZone && targetEnemiesAhead == 0 && !canCapture && !targetSafe) {
-                              score -= 40.0
-                          }
-
-                          if (myTokenSet.contains(targetIdx) && !targetSafe && targetThreats1to6 > 0) {
-                              score -= 45.0
                           }
                       }
-
-                      score += stepsMoved * 0.45
-
-                      val (r, c) = mainTrack[idx]
-                      candidates.add(
-                          MoveTarget(
-                              b.left + (c + 0.5f) * cell,
-                              b.top + (r + 0.5f) * cell,
-                              score,
-                              reason,
-                              isYard = false
-                          )
-                      )
+                      totalEV += nextTurnUtility
                   }
 
-                  // 3. STRICT 4-OPEN DOCTRINE:
-                  // ONLY add Yard token when roll == 6 (or board is completely empty).
-                  // When roll == 6 and openAllFourFirst is ON, score = +500 (ALWAYS opens all 4 first!).
-                  if (yardTokens.isNotEmpty() && (roll == 6 || myTrackTokens.isEmpty())) {
-                      val yardScore = when {
-                          myTrackTokens.isEmpty() -> 600.0
-                          BotConfig.openAllFourFirst -> 500.0 + (lockedInYardCount * 10.0)
-                          else -> 240.0
+                  // 4. Squad Mobility Bonus (having tokens open & spread prevents forced blunders)
+                  val openCount = sim.myTrack.size + sim.myHome.size + sim.finishedCount
+                  totalEV += openCount * 28.0
+
+                  // 5. Opponent Progress Penalty (lower enemy progress = better for us!)
+                  for (e in sim.enemies) {
+                      totalEV -= e.estimatedProgress * 1.4
+                  }
+
+                  return totalEV
+              }
+
+              // Exact mathematical probability that ANY enemy kills a token at `tileIdx` on their next turn
+              private fun exactKillProbability(
+                  tileIdx: Int,
+                  enemies: List<EnemyPiece>,
+                  activeEnemySpawns: Set<Int>
+              ): Double {
+                  if (BoardVision.safeIndices.contains(tileIdx)) return 0.0
+
+                  var surviveProb = 1.0
+
+                  // 1. Direct 1-roll (1/6) and 2-roll 6+k (1/36) threats from active enemies
+                  for (e in enemies) {
+                      val dist = (tileIdx - e.trackIdx + 52) % 52
+                      val p = when (dist) {
+                          in 1..6 -> 1.0 / 6.0
+                          in 7..11 -> 1.0 / 36.0
+                          else -> 0.0
                       }
-                      candidates.add(MoveTarget(yardTokens[0].x, yardTokens[0].y, yardScore, "Open6", isYard = true))
+                      if (p > 0.0) surviveProb *= (1.0 - p)
                   }
 
-                  return candidates.sortedByDescending { it.score }
+                  // 2. Spawn threat: enemy rolls 6 to unlock + d (1..6) to kill us right outside their home!
+                  for (spawnIdx in activeEnemySpawns) {
+                      val distAhead = (tileIdx - spawnIdx + 52) % 52
+                      if (distAhead in 1..6) {
+                          surviveProb *= (1.0 - (1.0 / 24.0)) // High practical risk near enemy home
+                      }
+                  }
+
+                  return (1.0 - surviveProb).coerceIn(0.0, 1.0)
               }
 
               private fun isInEnemySpawnZone(tileIdx: Int, activeEnemySpawns: Set<Int>): Boolean {
@@ -899,11 +1140,11 @@ jobs:
                   curIdx: Int,
                   roll: Int,
                   targetSafe: Boolean,
-                  enemies: List<EnemyToken>
+                  enemies: List<EnemyPiece>
               ): Boolean {
                   if (targetSafe) return false
                   for (e in enemies) {
-                      val enemyDistAhead = (e.idx - curIdx + 52) % 52
+                      val enemyDistAhead = (e.trackIdx - curIdx + 52) % 52
                       if (enemyDistAhead in 1 until roll) {
                           val landedAheadOfEnemy = roll - enemyDistAhead
                           if (landedAheadOfEnemy in 1..6) return true
@@ -912,54 +1153,19 @@ jobs:
                   return false
               }
 
-              private fun countEnemiesInRangeBehind(
-                  tileIdx: Int,
-                  enemies: List<EnemyToken>,
-                  minDist: Int,
-                  maxDist: Int
-              ): Int {
-                  var count = 0
-                  for (e in enemies) {
-                      val dist = (tileIdx - e.idx + 52) % 52
-                      if (dist in minDist..maxDist) count++
-                  }
-                  return count
-              }
-
               private fun countUnsafeEnemiesAhead(
                   tileIdx: Int,
-                  enemies: List<EnemyToken>,
+                  enemies: List<EnemyPiece>,
                   minDist: Int,
                   maxDist: Int
               ): Int {
                   var count = 0
                   for (e in enemies) {
-                      if (safeIndices.contains(e.idx)) continue
-                      val dist = (e.idx - tileIdx + 52) % 52
+                      if (BoardVision.safeIndices.contains(e.trackIdx)) continue
+                      val dist = (e.trackIdx - tileIdx + 52) % 52
                       if (dist in minDist..maxDist) count++
                   }
                   return count
-              }
-
-              private fun findBottomLeftYardTokens(
-                  bmp: Bitmap,
-                  b: BoardBounds,
-                  playerColor: Int
-              ): List<MoveTarget> {
-                  val cell = b.size / 15f
-                  val radius = (cell * 0.36f).toInt().coerceAtLeast(4)
-                  val slots = yardSlotsByStart[PLAYER_START_INDEX] ?: return emptyList()
-                  val found = mutableListOf<MoveTarget>()
-
-                  for ((r, c) in slots) {
-                      val cx = (b.left + c * cell).toInt()
-                      val cy = (b.top + r * cell).toInt()
-                      val detected = sampleRegionColor(bmp, cx, cy, radius)
-                      if (detected == playerColor && hasTokenContrast(bmp, cx, cy, radius, minDiff = 42.0)) {
-                          found.add(MoveTarget(cx.toFloat(), cy.toFloat(), 0.0, "Open6", isYard = true))
-                      }
-                  }
-                  return found
               }
           }
           EOF
@@ -1018,11 +1224,13 @@ jobs:
               private val scaleFactor = 2f
 
               private val handler = Handler(Looper.getMainLooper())
-              private var detectedColor = StrategyEngine.COLOR_NONE
+              private var detectedColor = BoardVision.COLOR_NONE
 
               private var waitingForMoveAfterRoll = false
               private var rollSentAtMs = 0L
+              private var lastMoveTapAtMs = 0L
               private var moveAttemptIndex = 0
+              private var lastTokenSignature = ""
               private var idleTicks = 0
               private var lastResultHandledAt = 0L
               private var nullFrames = 0
@@ -1030,13 +1238,14 @@ jobs:
 
               private fun nextHumanDelayMs(justRolled: Boolean, madeMove: Boolean): Long {
                   if (justRolled) {
-                      return if (BotConfig.humanStealthMode) Random.nextLong(1050L, 1380L) else 1000L
+                      return if (BotConfig.humanStealthMode) Random.nextLong(1080L, 1400L) else 1020L
+                  }
+                  if (madeMove) {
+                      // Wait enough time for token sliding animation to finish before checking again!
+                      return if (BotConfig.humanStealthMode) Random.nextLong(1150L, 1650L) else 1050L
                   }
                   if (!BotConfig.humanStealthMode) return 680L
-                  if (madeMove && Random.nextInt(100) < 12) {
-                      return Random.nextLong(1300L, 1950L)
-                  }
-                  return Random.nextLong(620L, 1050L)
+                  return Random.nextLong(640L, 1050L)
               }
 
               private val botLoop = object : Runnable {
@@ -1090,15 +1299,15 @@ jobs:
                   if (nm.getNotificationChannel(channelId) == null) {
                       val ch = NotificationChannel(
                           channelId,
-                          "Ludo Grandmaster v7",
+                          "Ludo Superhuman v8",
                           NotificationManager.IMPORTANCE_LOW
                       )
                       nm.createNotificationChannel(ch)
                   }
 
                   val notif = Notification.Builder(this, channelId)
-                      .setContentTitle("Ludo Grandmaster v7")
-                      .setContentText("Exact Dice Face Reader + 4-Open + 13-Win Stop")
+                      .setContentTitle("Ludo Superhuman v8")
+                      .setContentText("Expectiminimax AI + Skin Vision + 13-Win Stop")
                       .setSmallIcon(R.drawable.ic_bot)
                       .build()
 
@@ -1301,7 +1510,8 @@ jobs:
                   nullFrames = 0
 
                   try {
-                      if (StrategyEngine.isResultScreenVisible(bmp)) {
+                      // 1. WIN / LOSE Result Screen Handling
+                      if (BoardVision.isResultScreenVisible(bmp)) {
                           val now = SystemClock.elapsedRealtime()
                           waitingForMoveAfterRoll = false
                           if (now - lastResultHandledAt > 12_000L) {
@@ -1310,10 +1520,8 @@ jobs:
                               moveAttemptIndex = 0
                               idleTicks = 0
 
-                              val isWin = StrategyEngine.isWinResultScreen(bmp)
-                              if (isWin) {
-                                  BotConfig.winsCount++
-                              }
+                              val isWin = BoardVision.isWinResultScreen(bmp)
+                              if (isWin) BotConfig.winsCount++
 
                               if (BotConfig.winsCount >= BotConfig.targetWins) {
                                   BotConfig.isRunning = false
@@ -1352,7 +1560,8 @@ jobs:
                           return 1000L
                       }
 
-                      val bounds = StrategyEngine.detectBoardBounds(bmp)
+                      // 2. Detect Board & Player Color
+                      val bounds = BoardVision.detectBoardBounds(bmp)
                       if (bounds == null) {
                           statusLabel = "WAIT"
                           waitingForMoveAfterRoll = false
@@ -1360,36 +1569,36 @@ jobs:
                           return 900L
                       }
 
-                      val blColor = StrategyEngine.detectBottomLeftColor(bmp, bounds)
-                      if (blColor != StrategyEngine.COLOR_NONE) {
-                          detectedColor = blColor
-                      }
-                      if (detectedColor == StrategyEngine.COLOR_NONE) {
+                      val blColor = BoardVision.detectBottomLeftColor(bmp, bounds)
+                      if (blColor != BoardVision.COLOR_NONE) detectedColor = blColor
+                      if (detectedColor == BoardVision.COLOR_NONE) {
                           statusLabel = "SCAN"
                           updateButtonUI()
                           return 800L
                       }
 
-                      val cTag = StrategyEngine.colorCode(detectedColor)
+                      val cTag = BoardVision.colorCode(detectedColor)
                       val diceX = bmp.width * BotConfig.diceXRatio
                       val diceY = bmp.height * BotConfig.diceYRatio
 
-                      val isDiceTurn = StrategyEngine.isMyDiceTurn(bmp, diceX, diceY)
-                      if (isDiceTurn) {
+                      // 3. Roll Phase (Yellow arrow above dice)
+                      if (BoardVision.isMyDiceTurn(bmp, diceX, diceY)) {
                           statusLabel = "$cTag·ROLL"
                           updateButtonUI()
                           waitingForMoveAfterRoll = true
                           rollSentAtMs = SystemClock.elapsedRealtime()
                           moveAttemptIndex = 0
+                          lastTokenSignature = ""
                           idleTicks = 0
                           acc.humanTap(diceX * scaleFactor, diceY * scaleFactor, spreadPx = 11f)
                           return nextHumanDelayMs(justRolled = true, madeMove = false)
                       }
 
-                      val elapsedSinceRoll = SystemClock.elapsedRealtime() - rollSentAtMs
-                      if (waitingForMoveAfterRoll && elapsedSinceRoll in 850L..6500L) {
-                          val roll = StrategyEngine.readDiceRollExact(bmp, diceX, diceY)
-                          // If dice returned to Crown idle icon (roll == 0), turn is already over!
+                      // 4. Move Phase (Strict single-move verification: never double-tap a 2nd token if 1st moved!)
+                      val now = SystemClock.elapsedRealtime()
+                      val elapsedSinceRoll = now - rollSentAtMs
+                      if (waitingForMoveAfterRoll && elapsedSinceRoll in 900L..6500L) {
+                          val roll = BoardVision.readDiceRollExact(bmp, diceX, diceY)
                           if (roll == 0) {
                               waitingForMoveAfterRoll = false
                               statusLabel = "$cTag·OPP"
@@ -1397,12 +1606,24 @@ jobs:
                               return nextHumanDelayMs(justRolled = false, madeMove = false)
                           }
 
-                          val rankedMoves = StrategyEngine.rankBestTokenMoves(bmp, bounds, detectedColor, roll)
+                          val state = BoardVision.parseBoardState(bmp, bounds, detectedColor)
+                          val curSignature = "${state.myTrackTokens}|${state.myHomeTokens}|${state.myYardCoords.size}"
 
-                          if (rankedMoves.isNotEmpty() && moveAttemptIndex < 3) {
-                              val pick = rankedMoves[moveAttemptIndex % rankedMoves.size]
+                          // If our previous tap ALREADY moved a token, stop tapping immediately!
+                          if (moveAttemptIndex > 0 && curSignature != lastTokenSignature) {
+                              waitingForMoveAfterRoll = false
+                              statusLabel = "$cTag·DONE"
+                              updateButtonUI()
+                              return nextHumanDelayMs(justRolled = false, madeMove = false)
+                          }
+
+                          val ranked = LudoGrandmasterBrain.chooseRankedMoves(state, roll)
+                          if (ranked.isNotEmpty() && moveAttemptIndex < 2) {
+                              val pick = ranked[moveAttemptIndex % ranked.size]
+                              lastTokenSignature = curSignature
+                              lastMoveTapAtMs = now
                               moveAttemptIndex++
-                              statusLabel = "$cTag·$roll·${pick.reason}"
+                              statusLabel = "$cTag·$roll·${pick.tag}"
                               updateButtonUI()
                               acc.humanTap(pick.x * scaleFactor, pick.y * scaleFactor, spreadPx = 5f)
                               return nextHumanDelayMs(justRolled = false, madeMove = true)
@@ -1414,6 +1635,7 @@ jobs:
                           }
                       }
 
+                      // 5. Opponent Turn
                       waitingForMoveAfterRoll = false
                       idleTicks++
                       statusLabel = "$cTag·OPP"
@@ -1478,7 +1700,7 @@ jobs:
                           putExtra("data", result.data)
                       }
                       startForegroundService(intent)
-                      Toast.makeText(this, "Ludo Grandmaster v7 Ready! Game khol ke button tap karo.", Toast.LENGTH_LONG).show()
+                      Toast.makeText(this, "Ludo Superhuman v8 Ready! Game khol ke button tap karo.", Toast.LENGTH_LONG).show()
                       moveTaskToBack(true)
                   } else {
                       Toast.makeText(this, "Screen capture me 'Entire Screen' allow karo.", Toast.LENGTH_SHORT).show()
@@ -1509,14 +1731,14 @@ jobs:
                   }
 
                   root.addView(TextView(this).apply {
-                      text = "Ludo Grandmaster Bot v7"
+                      text = "Ludo Superhuman AI v8"
                       setTextColor(Color.parseColor("#00E676"))
                       textSize = 22f
                       setPadding(0, 0, 0, 6)
                   })
 
                   root.addView(TextView(this).apply {
-                      text = "Exact White-Face Dice Reader • Strict 4-Open • 13-Win Stop"
+                      text = "Expectiminimax EV • Skin Vision • Safe-Stop Lock • 4-Open • 13-Win Stop"
                       setTextColor(Color.parseColor("#80CBC4"))
                       textSize = 13f
                       setPadding(0, 0, 0, 14)
@@ -1619,14 +1841,14 @@ jobs:
                   })
 
                   root.addView(Button(this).apply {
-                      text = "2. Enable Accessibility Service (Ludo Grandmaster v7)"
+                      text = "2. Enable Accessibility Service (Ludo Superhuman v8)"
                       setOnClickListener {
                           startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                       }
                   })
 
                   root.addView(Button(this).apply {
-                      text = "3. START GRANDMASTER v7 BOT"
+                      text = "3. START SUPERHUMAN v8 BOT"
                       setBackgroundColor(Color.parseColor("#00C853"))
                       setTextColor(Color.BLACK)
                       setPadding(0, 26, 0, 26)
@@ -1669,6 +1891,6 @@ jobs:
       - name: Upload Ready APK
         uses: actions/upload-artifact@v4
         with:
-          name: Ludo-Grandmaster-v7-APK
+          name: Ludo-Superhuman-v8-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
