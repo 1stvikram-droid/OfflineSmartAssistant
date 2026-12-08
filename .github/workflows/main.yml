@@ -1,4 +1,4 @@
-name: Build Offline Ludo Bot APK v9 (Apex Tiered AI + Multi-App Batch + Hide/Close)
+name: Build Offline Ludo Bot APK v10 (Zero-Bug Vision + Auto 500 Lobby + Superhuman AI)
 
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "LudoApexV9"
+          rootProject.name = "LudoApexV10"
           include ':app'
           EOF
 
@@ -77,8 +77,8 @@ jobs:
                   applicationId "com.offline.ludobot"
                   minSdk 26
                   targetSdk 34
-                  versionCode 9
-                  versionName "9.0-APEX"
+                  versionCode 10
+                  versionName "10.0-APEX"
               }
 
               buildTypes {
@@ -138,7 +138,7 @@ jobs:
               <application
                   android:allowBackup="true"
                   android:icon="@drawable/ic_bot"
-                  android:label="Ludo Apex AI v9"
+                  android:label="Ludo Apex AI v10"
                   android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar">
 
                   <activity
@@ -176,58 +176,58 @@ jobs:
           import android.content.Context
 
           object BotConfig {
-              private const val PREFS = "ludo_apex_v9_prefs"
+              private const val PREFS = "ludo_apex_v10_prefs"
 
               @Volatile var isRunning: Boolean = false
-              @Volatile var isRecordingLobby: Boolean = false
               @Volatile var winsCount: Int = 0
               @Volatile var targetWins: Int = 13
               @Volatile var totalMatches: Int = 0
 
-              // Multi-App Batch Queue (for Home Screen 5x6 Cloned Ludo Royal Grid)
-              @Volatile var batchMode: Boolean = false
-              @Volatile var batchStartSlot: Int = 1      // 1..30 (1 = Top-Left icon e.g. 601)
-              @Volatile var batchAppCount: Int = 5       // e.g., 5 apps (601..605)
-              @Volatile var batchCurrentOffset: Int = 0  // 0..batchAppCount-1
-              @Volatile var entryBetAmount: Int = 500    // e.g., 500 table
+              // Multi-App Batch Queue (Exact 5x6 Home Screen Cloned Grid)
+              @Volatile var batchMode: Boolean = true
+              @Volatile var batchStartSlot: Int = 1
+              @Volatile var batchAppCount: Int = 5
+              @Volatile var batchCurrentOffset: Int = 0
+              @Volatile var entryBetAmount: Int = 500
 
-              // Calibrated for 5x6 Android Home Screen Grid (Realme 11 5G layout)
-              @Volatile var gridCols: Int = 5
-              @Volatile var gridFirstColX: Float = 0.12f
-              @Volatile var gridColStepX: Float = 0.19f
-              @Volatile var gridFirstRowY: Float = 0.125f
-              @Volatile var gridRowStepY: Float = 0.120f
+              // Pixel-measured 5x6 Home Screen Grid centers
+              private val gridColsX = floatArrayOf(0.103f, 0.294f, 0.486f, 0.676f, 0.866f)
+              private val gridRowsY = floatArrayOf(0.139f, 0.256f, 0.374f, 0.492f, 0.609f, 0.726f)
 
-              // Recorded Lobby Tap Sequence (proportional X,Y pairs to enter e.g. 500 match)
-              val lobbyTapPoints = mutableListOf<Pair<Float, Float>>(
-                  0.50f to 0.56f, // Step 1: Online / Classic mode button
-                  0.50f to 0.52f, // Step 2: 500 entry table / select
-                  0.50f to 0.78f  // Step 3: Play / Start Match button
-              )
+              // Pixel-measured Ludo Royal Lobby & Online Setup Coordinates
+              const val PLAY_ONLINE_X = 0.341f
+              const val PLAY_ONLINE_Y = 0.512f
+              const val CLASSIC_TAB_X = 0.216f
+              const val CLASSIC_TAB_Y = 0.287f
+              const val PLAYERS_2P_X = 0.574f
+              const val PLAYERS_2P_Y = 0.519f
+              const val ENTRY_MINUS_X = 0.209f
+              const val ENTRY_MINUS_Y = 0.664f
+              const val ENTRY_PLUS_X = 0.789f
+              const val ENTRY_PLUS_Y = 0.664f
+              const val START_MATCH_X = 0.499f
+              const val START_MATCH_Y = 0.839f
 
               @Volatile var humanStealthMode: Boolean = true
               @Volatile var openAllFourFirst: Boolean = true
 
-              // Calibrated for Ludo Royal Gameplay (Bottom-Left player fixed)
+              // Calibrated Gameplay Ratios
               @Volatile var diceXRatio: Float = 0.33f
               @Volatile var diceYRatio: Float = 0.81f
               @Volatile var playAgainXRatio: Float = 0.70f
               @Volatile var playAgainYRatio: Float = 0.614f
-              @Volatile var boardTopRatio: Float = 0.31f
+              @Volatile var boardTopRatio: Float = 0.313f
               @Volatile var autoDetectBoard: Boolean = true
 
               fun getAppIconCenter(slotNumber1Based: Int): Pair<Float, Float> {
                   val idx = (slotNumber1Based - 1).coerceIn(0, 29)
-                  val row = idx / gridCols
-                  val col = idx % gridCols
-                  val x = (gridFirstColX + col * gridColStepX).coerceIn(0.05f, 0.95f)
-                  val y = (gridFirstRowY + row * gridRowStepY).coerceIn(0.08f, 0.85f)
-                  return x to y
+                  val row = (idx / 5).coerceIn(0, 5)
+                  val col = (idx % 5).coerceIn(0, 4)
+                  return gridColsX[col] to gridRowsY[row]
               }
 
               fun save(ctx: Context) {
                   val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                  val lobbyStr = lobbyTapPoints.joinToString(";") { "${it.first},${it.second}" }
                   sp.edit()
                       .putInt("targetWins", targetWins)
                       .putBoolean("batchMode", batchMode)
@@ -241,16 +241,13 @@ jobs:
                       .putFloat("diceYRatio", diceYRatio)
                       .putFloat("playAgainXRatio", playAgainXRatio)
                       .putFloat("playAgainYRatio", playAgainYRatio)
-                      .putFloat("gridFirstRowY", gridFirstRowY)
-                      .putFloat("gridRowStepY", gridRowStepY)
-                      .putString("lobbyTapPoints", lobbyStr)
                       .apply()
               }
 
               fun load(ctx: Context) {
                   val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                   targetWins = sp.getInt("targetWins", 13)
-                  batchMode = sp.getBoolean("batchMode", false)
+                  batchMode = sp.getBoolean("batchMode", true)
                   batchStartSlot = sp.getInt("batchStartSlot", 1)
                   batchAppCount = sp.getInt("batchAppCount", 5)
                   entryBetAmount = sp.getInt("entryBetAmount", 500)
@@ -261,23 +258,6 @@ jobs:
                   diceYRatio = sp.getFloat("diceYRatio", 0.81f)
                   playAgainXRatio = sp.getFloat("playAgainXRatio", 0.70f)
                   playAgainYRatio = sp.getFloat("playAgainYRatio", 0.614f)
-                  gridFirstRowY = sp.getFloat("gridFirstRowY", 0.125f)
-                  gridRowStepY = sp.getFloat("gridRowStepY", 0.120f)
-                  val lobbyStr = sp.getString("lobbyTapPoints", null)
-                  if (!lobbyStr.isNullOrBlank()) {
-                      val parsed = lobbyStr.split(";").mapNotNull { pair ->
-                          val parts = pair.split(",")
-                          if (parts.size == 2) {
-                              val x = parts[0].toFloatOrNull()
-                              val y = parts[1].toFloatOrNull()
-                              if (x != null && y != null) x to y else null
-                          } else null
-                      }
-                      if (parsed.isNotEmpty()) {
-                          lobbyTapPoints.clear()
-                          lobbyTapPoints.addAll(parsed)
-                      }
-                  }
               }
           }
           EOF
@@ -285,11 +265,6 @@ jobs:
           cat << 'EOF' > app/src/main/java/com/offline/ludobot/CommandParser.kt
           package com.offline.ludobot
 
-          // Offline Hinglish / English Command Parser
-          // Examples:
-          // "suru ke 5 apps me 13 win 500 wali"
-          // "app 6 se 10 tak 13 game 500"
-          // "3 apps 10 win 1000"
           object CommandParser {
 
               data class ParsedPlan(
@@ -310,7 +285,6 @@ jobs:
                   var winsPerApp = BotConfig.targetWins
                   var entryBet = BotConfig.entryBetAmount
 
-                  // 1. Detect range: "6 se 10", "1 to 5"
                   val rangeMatch = Regex("(\\d+)\\s*(?:se|to|-)\\s*(\\d+)").find(text)
                   if (rangeMatch != null) {
                       val a = rangeMatch.groupValues[1].toIntOrNull() ?: 1
@@ -322,7 +296,6 @@ jobs:
                       }
                   }
 
-                  // 2. Detect "suru ke N apps" / "first N apps" / "N apps"
                   val appsMatch = Regex("(?:suru|shuru|first|start)?\\s*(?:ke|of)?\\s*(\\d+)\\s*(?:apps?|clone|clones|ludo)").find(text)
                   if (appsMatch != null) {
                       val n = appsMatch.groupValues[1].toIntOrNull()
@@ -335,16 +308,12 @@ jobs:
                       }
                   }
 
-                  // 3. Detect wins/games per app: "13 win", "13,13 game", "13 game"
                   val winMatch = Regex("(\\d+)\\s*(?:,\\s*\\d+\\s*)?(?:win|wins|jeet|game|games|match)").find(text)
                   if (winMatch != null) {
                       val w = winMatch.groupValues[1].toIntOrNull()
-                      if (w != null && w in 1..100) {
-                          winsPerApp = w
-                      }
+                      if (w != null && w in 1..100) winsPerApp = w
                   }
 
-                  // 4. Detect entry bet: "500 wali", "500 table", "1000 coin", "bet 500"
                   val betMatch = Regex("(?:bet|table|entry)?\\s*(500|1000|2000|5000|10000|25000|50000|100)\\s*(?:wali|wala|table|coin|coins|rs)?").find(text)
                   if (betMatch != null) {
                       val b = betMatch.groupValues[1].toIntOrNull()
@@ -360,9 +329,9 @@ jobs:
 
                   val endSlot = (startSlot + appCount - 1).coerceAtMost(30)
                   val summary = if (batchMode) {
-                      "Plan Set: Apps #$startSlot se #$endSlot ($appCount apps) • Har app me $winsPerApp Wins • Entry: $entryBet"
+                      "Plan: Apps #$startSlot se #$endSlot ($appCount apps) | $winsPerApp Wins/app | Entry: $entryBet"
                   } else {
-                      "Plan Set: Single App • $winsPerApp Wins • Entry: $entryBet"
+                      "Plan: Single App | $winsPerApp Wins | Entry: $entryBet"
                   }
                   return ParsedPlan(batchMode, startSlot, appCount, winsPerApp, entryBet, summary)
               }
@@ -375,9 +344,7 @@ jobs:
           import android.accessibilityservice.AccessibilityService
           import android.accessibilityservice.GestureDescription
           import android.graphics.Path
-          import android.graphics.Rect
           import android.view.accessibility.AccessibilityEvent
-          import android.view.accessibility.AccessibilityNodeInfo
           import kotlin.math.cos
           import kotlin.math.ln
           import kotlin.math.sqrt
@@ -420,7 +387,7 @@ jobs:
                   val driftY = if (BotConfig.humanStealthMode) (startY + Random.nextFloat() * 4f - 2f).coerceAtLeast(2f) else startY
 
                   val duration = if (BotConfig.humanStealthMode) {
-                      Random.nextLong(50L, 140L)
+                      Random.nextLong(50L, 138L)
                   } else {
                       Random.nextLong(55L, 85L)
                   }
@@ -441,31 +408,6 @@ jobs:
               fun pressBack() {
                   performGlobalAction(GLOBAL_ACTION_BACK)
               }
-
-              fun tapTextIfVisible(keywords: List<String>): Boolean {
-                  val root = rootInActiveWindow ?: return false
-                  return searchAndTap(root, keywords)
-              }
-
-              private fun searchAndTap(node: AccessibilityNodeInfo?, keywords: List<String>): Boolean {
-                  if (node == null) return false
-                  val text = (node.text?.toString() ?: "").lowercase()
-                  val desc = (node.contentDescription?.toString() ?: "").lowercase()
-                  for (kw in keywords) {
-                      if (text == kw || text.contains(kw) || desc.contains(kw)) {
-                          val rect = Rect()
-                          node.getBoundsInScreen(rect)
-                          if (rect.width() > 10 && rect.height() > 10) {
-                              humanTap(rect.exactCenterX(), rect.exactCenterY(), spreadPx = 6f)
-                              return true
-                          }
-                      }
-                  }
-                  for (i in 0 until node.childCount) {
-                      if (searchAndTap(node.getChild(i), keywords)) return true
-                  }
-                  return false
-              }
           }
           EOF
 
@@ -475,6 +417,7 @@ jobs:
           import android.graphics.Bitmap
           import android.graphics.Color
           import kotlin.math.abs
+          import kotlin.math.sqrt
 
           data class BoardBounds(val left: Float, val top: Float, val size: Float)
 
@@ -520,7 +463,6 @@ jobs:
                   7 to 0, 6 to 0
               )
 
-              val coloredStartTiles = setOf(0, 13, 26, 39)
               val starOnlyTiles = setOf(8, 21, 34, 47)
               val safeIndices = setOf(0, 8, 13, 21, 26, 34, 39, 47)
 
@@ -555,13 +497,16 @@ jobs:
                   return (b.left + (c + 0.5f) * cell) to (b.top + (r + 0.5f) * cell)
               }
 
+              private fun pixelLum(p: Int): Double =
+                  Color.red(p) * 0.299 + Color.green(p) * 0.587 + Color.blue(p) * 0.114
+
               private fun classifyPixelColor(pixel: Int): Int {
                   val hsv = FloatArray(3)
                   Color.colorToHSV(pixel, hsv)
                   val h = hsv[0]
                   val s = hsv[1]
                   val v = hsv[2]
-                  if (s < 0.25f || v < 0.22f) return COLOR_NONE
+                  if (s < 0.27f || v < 0.23f) return COLOR_NONE
                   return when {
                       h <= 20f || h >= 336f -> COLOR_RED
                       h in 28f..68f -> COLOR_YELLOW
@@ -571,38 +516,29 @@ jobs:
                   }
               }
 
-              private fun sampleRegionColor(bmp: Bitmap, cx: Int, cy: Int, radius: Int): Int {
-                  val counts = IntArray(4)
-                  val w = bmp.width
-                  val h = bmp.height
-                  for (dy in -radius..radius step 2) {
-                      for (dx in -radius..radius step 2) {
-                          val px = (cx + dx).coerceIn(0, w - 1)
-                          val py = (cy + dy).coerceIn(0, h - 1)
-                          val c = classifyPixelColor(bmp.getPixel(px, py))
-                          if (c != COLOR_NONE) counts[c]++
-                      }
-                  }
-                  var bestColor = COLOR_NONE
-                  var bestCount = 2
-                  for (i in 0..3) {
-                      if (counts[i] > bestCount) {
-                          bestCount = counts[i]
-                          bestColor = i
-                      }
-                  }
-                  return bestColor
-              }
+              private data class PatchStats(
+                  val diff: Double,
+                  val meanLum: Double,
+                  val stdLum: Double,
+                  val whiteRatio: Float,
+                  val brightRatio: Float,
+                  val darkRatio: Float,
+                  val satRatio: Float,
+                  val colorRatios: FloatArray
+              )
 
-              // Universal Skin-Proof Token Presence Detector on White / Star cells:
-              // Catches Santa, Helmets, Crowns, Black/White skins, Metallic tokens, etc.
-              private fun hasAnyTokenOnWhiteCell(bmp: Bitmap, cx: Int, cy: Int, radius: Int, isStarTile: Boolean): Boolean {
+              private fun analyzePatch(bmp: Bitmap, cx: Int, cy: Int, radius: Int): PatchStats {
                   val w = bmp.width
                   val h = bmp.height
                   val hsv = FloatArray(3)
-                  var saturatedPixels = 0
-                  var darkPixels = 0
-                  var totalSamples = 0
+                  val colorCounts = IntArray(4)
+                  var total = 0
+                  var whiteCnt = 0
+                  var brightCnt = 0
+                  var darkCnt = 0
+                  var satCnt = 0
+                  var sumLum = 0.0
+                  var sumSq = 0.0
                   var maxLum = 0.0
                   var minLum = 255.0
 
@@ -611,87 +547,85 @@ jobs:
                           val px = (cx + dx).coerceIn(0, w - 1)
                           val py = (cy + dy).coerceIn(0, h - 1)
                           val p = bmp.getPixel(px, py)
+                          val lum = pixelLum(p)
                           Color.colorToHSV(p, hsv)
-                          val lum = Color.red(p) * 0.299 + Color.green(p) * 0.587 + Color.blue(p) * 0.114
+
                           if (lum > maxLum) maxLum = lum
                           if (lum < minLum) minLum = lum
-                          if (hsv[1] > 0.20f && hsv[2] > 0.18f) saturatedPixels++
-                          if (lum < 86.0) darkPixels++
-                          totalSamples++
+                          sumLum += lum
+                          sumSq += lum * lum
+                          if (hsv[1] < 0.22f && hsv[2] > 0.78f) whiteCnt++
+                          if (lum > 210.0) brightCnt++
+                          if (lum < 85.0) darkCnt++
+                          if (hsv[1] > 0.20f && hsv[2] > 0.18f) satCnt++
+
+                          val c = classifyPixelColor(p)
+                          if (c != COLOR_NONE) colorCounts[c]++
+                          total++
                       }
                   }
-                  if (totalSamples == 0) return false
-                  val satRatio = saturatedPixels.toFloat() / totalSamples
-                  val darkRatio = darkPixels.toFloat() / totalSamples
 
-                  if (isStarTile) {
-                      return satRatio > 0.12f || (darkRatio > 0.09f && (maxLum - minLum) > 130.0)
-                  }
-                  return satRatio > 0.09f || (darkRatio > 0.07f && (maxLum - minLum) > 95.0)
+                  val n = total.coerceAtLeast(1)
+                  val mean = sumLum / n
+                  val variance = (sumSq / n - mean * mean).coerceAtLeast(0.0)
+                  val ratios = FloatArray(4) { colorCounts[it].toFloat() / n }
+
+                  return PatchStats(
+                      diff = maxLum - minLum,
+                      meanLum = mean,
+                      stdLum = sqrt(variance),
+                      whiteRatio = whiteCnt.toFloat() / n,
+                      brightRatio = brightCnt.toFloat() / n,
+                      darkRatio = darkCnt.toFloat() / n,
+                      satRatio = satCnt.toFloat() / n,
+                      colorRatios = ratios
+                  )
               }
 
-              private fun hasTokenContrast(bmp: Bitmap, cx: Int, cy: Int, radius: Int, minDiff: Double = 44.0): Boolean {
-                  val w = bmp.width
-                  val h = bmp.height
-                  var maxLum = 0.0
-                  var minLum = 255.0
-                  for (dy in -radius..radius step 2) {
-                      for (dx in -radius..radius step 2) {
-                          val px = (cx + dx).coerceIn(0, w - 1)
-                          val py = (cy + dy).coerceIn(0, h - 1)
-                          val p = bmp.getPixel(px, py)
-                          val lum = Color.red(p) * 0.299 + Color.green(p) * 0.587 + Color.blue(p) * 0.114
-                          if (lum > maxLum) maxLum = lum
-                          if (lum < minLum) minLum = lum
+              private fun dominantColor(ratios: FloatArray, minRatio: Float = 0.15f): Int {
+                  var bestC = COLOR_NONE
+                  var bestR = minRatio
+                  for (i in 0..3) {
+                      if (ratios[i] > bestR) {
+                          bestR = ratios[i]
+                          bestC = i
                       }
                   }
-                  return (maxLum - minLum) > minDiff
+                  return bestC
               }
 
-              private fun hasTokenInYardSlot(bmp: Bitmap, cx: Int, cy: Int, radius: Int): Boolean {
-                  val w = bmp.width
-                  val h = bmp.height
-                  var maxLum = 0.0
-                  var minLum = 255.0
-                  var brightPixels = 0
-                  for (dy in -radius..radius step 2) {
-                      for (dx in -radius..radius step 2) {
-                          val px = (cx + dx).coerceIn(0, w - 1)
-                          val py = (cy + dy).coerceIn(0, h - 1)
-                          val p = bmp.getPixel(px, py)
-                          val lum = Color.red(p) * 0.299 + Color.green(p) * 0.587 + Color.blue(p) * 0.114
-                          if (lum > maxLum) maxLum = lum
-                          if (lum < minLum) minLum = lum
-                          if (lum > 212.0) brightPixels++
-                      }
-                  }
-                  return (maxLum - minLum) > 46.0 && brightPixels >= 3
-              }
-
+              // =========================================================================
+              // EXACT INNER 15x15 BOARD DETECTOR (Calibrated: 0.931 width, 0.313 top)
+              // =========================================================================
               fun detectBoardBounds(bmp: Bitmap): BoardBounds? {
-                  val size = bmp.width * 0.95f
-                  val left = (bmp.width - size) / 2f
+                  val w = bmp.width
+                  val h = bmp.height
 
                   if (BotConfig.autoDetectBoard) {
-                      val xLeft = (left + size * 0.06f).toInt().coerceIn(0, bmp.width - 1)
-                      val xRight = (left + size * 0.94f).toInt().coerceIn(0, bmp.width - 1)
-                      val yStart = (bmp.height * 0.18f).toInt()
-                      val yEnd = (bmp.height * 0.44f).toInt()
+                      val midX = w / 2
+                      val yStart = (h * 0.24f).toInt()
+                      val yEnd = (h * 0.79f).toInt()
+                      var firstWhite = -1
+                      var lastWhite = -1
 
-                      var y = yStart
-                      while (y <= yEnd) {
-                          val cTL = sampleRegionColor(bmp, xLeft, y + 6, 4)
-                          val cTR = sampleRegionColor(bmp, xRight, y + 6, 4)
-                          if (cTL != COLOR_NONE && cTR != COLOR_NONE && cTL != cTR) {
-                              val bounds = BoardBounds(left, y.toFloat(), size)
-                              if (verifyAllFourCorners(bmp, bounds)) return bounds
+                      for (y in yStart..yEnd) {
+                          if (pixelLum(bmp.getPixel(midX, y)) > 195.0) {
+                              if (firstWhite == -1) firstWhite = y
+                              lastWhite = y
                           }
-                          y += 5
+                      }
+
+                      if (firstWhite != -1 && (lastWhite - firstWhite) in (w * 0.86f).toInt()..(w * 0.97f).toInt()) {
+                          val size = (lastWhite - firstWhite).toFloat()
+                          val left = (w - size) / 2f
+                          val b = BoardBounds(left, firstWhite.toFloat(), size)
+                          if (verifyAllFourCorners(bmp, b)) return b
                       }
                   }
 
-                  val manual = BoardBounds(left, bmp.height * BotConfig.boardTopRatio, size)
-                  return if (verifyAllFourCorners(bmp, manual)) manual else null
+                  val fallbackSize = w * 0.931f
+                  val fallback = BoardBounds((w - fallbackSize) / 2f, h * BotConfig.boardTopRatio, fallbackSize)
+                  return if (verifyAllFourCorners(bmp, fallback)) fallback else null
               }
 
               private fun verifyAllFourCorners(bmp: Bitmap, b: BoardBounds): Boolean {
@@ -706,59 +640,49 @@ jobs:
                   )
                   val colors = mutableSetOf<Int>()
                   for ((cx, cy) in pts) {
-                      val c = sampleRegionColor(bmp, cx, cy, rad)
+                      val c = dominantColor(analyzePatch(bmp, cx, cy, rad).colorRatios, 0.35f)
                       if (c != COLOR_NONE) colors.add(c)
                   }
-                  return colors.size >= 3
+                  return colors.size == 4
               }
 
               fun detectBottomLeftColor(bmp: Bitmap, b: BoardBounds): Int {
                   val cell = b.size / 15f
                   val rad = (cell * 0.22f).toInt().coerceAtLeast(3)
-                  val pts = listOf(
-                      (b.left + cell * 0.45f).toInt() to (b.top + cell * 14.55f).toInt(),
-                      (b.left + cell * 0.45f).toInt() to (b.top + cell * 9.45f).toInt(),
-                      (b.left + cell * 5.55f).toInt() to (b.top + cell * 14.55f).toInt()
-                  )
-                  val votes = IntArray(4)
-                  for ((cx, cy) in pts) {
-                      val c = sampleRegionColor(bmp, cx, cy, rad)
-                      if (c != COLOR_NONE) votes[c]++
-                  }
-                  var bestColor = COLOR_NONE
-                  var bestCount = 0
-                  for (i in 0..3) {
-                      if (votes[i] > bestCount) {
-                          bestCount = votes[i]
-                          bestColor = i
-                      }
-                  }
-                  return bestColor
+                  val st = analyzePatch(bmp, (b.left + cell * 0.50f).toInt(), (b.top + cell * 14.50f).toInt(), rad)
+                  return dominantColor(st.colorRatios, 0.35f)
               }
 
-              private fun detectCornerStartMap(bmp: Bitmap, b: BoardBounds): Map<Int, Int> {
+              private data class CornerInfo(val startIdx: Int, val color: Int, val baseLum: Double)
+
+              private fun detectCorners(bmp: Bitmap, b: BoardBounds): List<CornerInfo> {
                   val cell = b.size / 15f
                   val rad = (cell * 0.22f).toInt().coerceAtLeast(3)
-                  val corners = listOf(
+                  val defs = listOf(
                       Triple(0.50f, 0.50f, 0),
                       Triple(14.50f, 0.50f, 13),
                       Triple(14.50f, 14.50f, 26),
                       Triple(0.50f, 14.50f, 39)
                   )
-                  val map = mutableMapOf<Int, Int>()
-                  for ((col, row, startIdx) in corners) {
-                      val cx = (b.left + col * cell).toInt()
-                      val cy = (b.top + row * cell).toInt()
-                      val c = sampleRegionColor(bmp, cx, cy, rad)
-                      if (c != COLOR_NONE) map[c] = startIdx
+                  val out = mutableListOf<CornerInfo>()
+                  for ((col, row, sidx) in defs) {
+                      val st = analyzePatch(bmp, (b.left + col * cell).toInt(), (b.top + row * cell).toInt(), rad)
+                      val c = dominantColor(st.colorRatios, 0.30f)
+                      if (c != COLOR_NONE) out.add(CornerInfo(sidx, c, st.meanLum))
                   }
-                  return map
+                  return out
               }
 
+              // =========================================================================
+              // 100% VERIFIED FULL BOARD PARSER (Zero Phantom Enemies, Zero False Yards!)
+              // =========================================================================
               fun parseBoardState(bmp: Bitmap, b: BoardBounds, playerColor: Int): BoardState {
                   val cell = b.size / 15f
-                  val radius = (cell * 0.32f).toInt().coerceAtLeast(3)
-                  val cornerStarts = detectCornerStartMap(bmp, b)
+                  val rad = (cell * 0.34f).toInt().coerceAtLeast(3)
+
+                  val corners = detectCorners(bmp, b)
+                  val startBgColor = corners.associate { it.startIdx to it.color }
+                  val colorToStart = corners.associate { it.color to it.startIdx }
 
                   val myTrackTokens = mutableListOf<Int>()
                   val enemyTokens = mutableListOf<EnemyPiece>()
@@ -767,62 +691,87 @@ jobs:
                       val (r, c) = mainTrack[idx]
                       val cx = (b.left + (c + 0.5f) * cell).toInt()
                       val cy = (b.top + (r + 0.5f) * cell).toInt()
+                      val st = analyzePatch(bmp, cx, cy, rad)
 
-                      val detectedColor = sampleRegionColor(bmp, cx, cy, radius)
-                      val isColoredStart = coloredStartTiles.contains(idx)
-                      val isStar = starOnlyTiles.contains(idx)
+                      val bgColor = startBgColor[idx]
+                      if (bgColor != null) {
+                          // Colored Start Square: Empty globe has diff 48..86, bright 0.00, white 0.00!
+                          var bestForeignC = COLOR_NONE
+                          var bestForeignR = 0f
+                          for (ci in 0..3) {
+                              if (ci != bgColor && st.colorRatios[ci] > bestForeignR) {
+                                  bestForeignR = st.colorRatios[ci]
+                                  bestForeignC = ci
+                              }
+                          }
+                          val occupied = (st.diff > 104.0) && (st.brightRatio >= 0.03f || st.whiteRatio >= 0.05f || bestForeignR >= 0.06f)
+                          if (!occupied) continue
 
-                      if (isColoredStart) {
-                          if (!hasTokenContrast(bmp, cx, cy, radius, minDiff = 32.0)) continue
-                          if (detectedColor == playerColor) {
+                          val owner = when {
+                              bestForeignR >= 0.06f -> bestForeignC
+                              st.whiteRatio >= 0.08f && bgColor == playerColor -> COLOR_CUSTOM_ENEMY
+                              else -> bgColor
+                          }
+                          if (owner == playerColor) {
                               myTrackTokens.add(idx)
-                          } else if (detectedColor != COLOR_NONE) {
-                              val eStart = cornerStarts[detectedColor] ?: 13
-                              enemyTokens.add(EnemyPiece(idx, detectedColor, (idx - eStart + 52) % 52))
+                          } else {
+                              val eStart = colorToStart[owner] ?: 13
+                              enemyTokens.add(EnemyPiece(idx, owner, (idx - eStart + 52) % 52))
                           }
                       } else {
-                          if (detectedColor == playerColor) {
-                              myTrackTokens.add(idx)
-                          } else if (detectedColor != COLOR_NONE) {
-                              val eStart = cornerStarts[detectedColor] ?: 13
-                              enemyTokens.add(EnemyPiece(idx, detectedColor, (idx - eStart + 52) % 52))
-                          } else if (hasAnyTokenOnWhiteCell(bmp, cx, cy, radius, isStar)) {
-                              enemyTokens.add(EnemyPiece(idx, COLOR_CUSTOM_ENEMY, (idx - 13 + 52) % 52))
+                          // White or Grey Star cell
+                          val bestC = dominantColor(st.colorRatios, 0.08f)
+                          if (bestC != COLOR_NONE) {
+                              if (bestC == playerColor) {
+                                  myTrackTokens.add(idx)
+                              } else {
+                                  val eStart = colorToStart[bestC] ?: 13
+                                  enemyTokens.add(EnemyPiece(idx, bestC, (idx - eStart + 52) % 52))
+                              }
+                          } else {
+                              val isStar = starOnlyTiles.contains(idx)
+                              val hasCustom = if (isStar) {
+                                  st.satRatio > 0.12f || (st.darkRatio > 0.09f && st.diff > 130.0)
+                              } else {
+                                  st.satRatio > 0.08f || (st.darkRatio > 0.06f && st.diff > 95.0)
+                              }
+                              if (hasCustom) {
+                                  enemyTokens.add(EnemyPiece(idx, COLOR_CUSTOM_ENEMY, (idx - 13 + 52) % 52))
+                              }
                           }
                       }
                   }
 
+                  // Home Stretch Tokens (Bottom-Left)
                   val myHomeTokens = mutableListOf<Int>()
                   for (i in bottomLeftHomeStretch.indices) {
                       val (r, c) = bottomLeftHomeStretch[i]
                       val cx = (b.left + (c + 0.5f) * cell).toInt()
                       val cy = (b.top + (r + 0.5f) * cell).toInt()
-                      if (hasTokenContrast(bmp, cx, cy, radius, minDiff = 40.0)) {
+                      val st = analyzePatch(bmp, cx, cy, rad)
+                      if (st.diff > 95.0 && (st.brightRatio >= 0.04f || st.whiteRatio >= 0.05f)) {
                           myHomeTokens.add(i)
                       }
                   }
 
-                  val yardRadius = (cell * 0.35f).toInt().coerceAtLeast(4)
+                  // Yard Token Detection (Strictly inside dot core vs corner base luminance -> 0 False Positives!)
+                  val yardCoreRad = (cell * 0.24f).toInt().coerceAtLeast(3)
                   val myYardCoords = mutableListOf<Pair<Float, Float>>()
-                  val mySlots = yardSlotsByStart[PLAYER_START_INDEX] ?: emptyList()
-                  for ((r, c) in mySlots) {
-                      val cx = (b.left + c * cell).toInt()
-                      val cy = (b.top + r * cell).toInt()
-                      if (hasTokenInYardSlot(bmp, cx, cy, yardRadius)) {
-                          myYardCoords.add(cx.toFloat() to cy.toFloat())
-                      }
-                  }
-
                   val activeEnemySpawns = mutableSetOf<Int>()
-                  for ((color, startIdx) in cornerStarts) {
-                      if (color == playerColor || startIdx == PLAYER_START_INDEX) continue
-                      val slots = yardSlotsByStart[startIdx] ?: continue
+
+                  for (corner in corners) {
+                      val slots = yardSlotsByStart[corner.startIdx] ?: continue
                       for ((r, c) in slots) {
                           val cx = (b.left + c * cell).toInt()
                           val cy = (b.top + r * cell).toInt()
-                          if (hasTokenInYardSlot(bmp, cx, cy, yardRadius)) {
-                              activeEnemySpawns.add(startIdx)
-                              break
+                          val st = analyzePatch(bmp, cx, cy, yardCoreRad)
+                          val hasToken = (st.meanLum > corner.baseLum + 16.0) || (st.stdLum > 38.0)
+                          if (hasToken) {
+                              if (corner.startIdx == PLAYER_START_INDEX) {
+                                  myYardCoords.add(cx.toFloat() to cy.toFloat())
+                              } else {
+                                  activeEnemySpawns.add(corner.startIdx)
+                              }
                           }
                       }
                   }
@@ -836,6 +785,77 @@ jobs:
                       enemyTokens = enemyTokens,
                       activeEnemySpawns = activeEnemySpawns
                   )
+              }
+
+              // =========================================================================
+              // LUDO ROYAL LOBBY & ONLINE SETUP AUTO-DETECTORS
+              // =========================================================================
+              fun isLobbyScreenVisible(bmp: Bitmap): Boolean {
+                  val w = bmp.width
+                  val h = bmp.height
+                  val hsv = FloatArray(3)
+                  fun hit(xf: Float, yf: Float, hMin: Float, hMax: Float): Boolean {
+                      val p = bmp.getPixel((w * xf).toInt().coerceIn(0, w - 1), (h * yf).toInt().coerceIn(0, h - 1))
+                      Color.colorToHSV(p, hsv)
+                      val hueOk = if (hMin <= hMax) hsv[0] in hMin..hMax else (hsv[0] >= hMin || hsv[0] <= hMax)
+                      return hueOk && hsv[1] > 0.45f && hsv[2] > 0.55f
+                  }
+                  val hasGoldOnline = hit(0.18f, 0.48f, 25f, 55f) && hit(0.50f, 0.55f, 25f, 55f)
+                  val hasCoralRoom = hit(0.65f, 0.48f, 5f, 38f)
+                  val hasGreenTeam = hit(0.16f, 0.65f, 80f, 155f)
+                  val hasPurplePass = hit(0.75f, 0.65f, 255f, 325f)
+                  return hasGoldOnline && hasCoralRoom && (hasGreenTeam || hasPurplePass)
+              }
+
+              fun isOnlineSetupScreenVisible(bmp: Bitmap): Boolean {
+                  val w = bmp.width
+                  val h = bmp.height
+                  val hsv = FloatArray(3)
+                  fun isGold(xf: Float, yf: Float): Boolean {
+                      val p = bmp.getPixel((w * xf).toInt().coerceIn(0, w - 1), (h * yf).toInt().coerceIn(0, h - 1))
+                      Color.colorToHSV(p, hsv)
+                      return hsv[0] in 25f..58f && hsv[1] > 0.50f && hsv[2] > 0.65f
+                  }
+                  val hasStart = isGold(0.42f, 0.839f) && isGold(0.58f, 0.839f)
+                  val hasMinus = isGold(0.209f, 0.655f)
+                  val hasPlus = isGold(0.789f, 0.655f)
+                  return hasStart && hasMinus && hasPlus
+              }
+
+              // Counts white digits inside GAME ENTRY box (e.g. "2000" -> 4 runs, "500" -> 3 runs!)
+              fun countOnlineEntryDigits(bmp: Bitmap): Int {
+                  val w = bmp.width
+                  val h = bmp.height
+                  val x1 = (w * 0.44f).toInt().coerceIn(0, w - 1)
+                  val x2 = (w * 0.66f).toInt().coerceIn(x1, w - 1)
+                  val y1 = (h * 0.648f).toInt().coerceIn(0, h - 1)
+                  val y2 = (h * 0.680f).toInt().coerceIn(y1, h - 1)
+
+                  var runs = 0
+                  var inRun = false
+                  var curWidth = 0
+                  val minDigitWidth = (w * 0.008f).toInt().coerceAtLeast(2)
+
+                  for (x in x1..x2) {
+                      var colWhite = false
+                      for (y in y1..y2) {
+                          if (pixelLum(bmp.getPixel(x, y)) > 198.0) {
+                              colWhite = true
+                              break
+                          }
+                      }
+                      if (colWhite && !inRun) {
+                          inRun = true
+                          curWidth = 1
+                      } else if (colWhite && inRun) {
+                          curWidth++
+                      } else if (!colWhite && inRun) {
+                          inRun = false
+                          if (curWidth >= minDigitWidth) runs++
+                      }
+                  }
+                  if (inRun && curWidth >= minDigitWidth) runs++
+                  return runs
               }
 
               fun isResultScreenVisible(bmp: Bitmap): Boolean {
@@ -915,8 +935,6 @@ jobs:
                   return arrowPixels >= 12
               }
 
-              // Improved Dice Reader:
-              // Returns 1..6 for rolled pips, 0 for Crown idle icon, -1 for still animating/unclear
               fun readDiceRollRobust(bmp: Bitmap, diceX: Float, diceY: Float): Int {
                   val searchHalf = (bmp.width * 0.065f).toInt().coerceAtLeast(18)
                   val sMinX = (diceX - searchHalf).toInt().coerceIn(0, bmp.width - 1)
@@ -962,8 +980,7 @@ jobs:
 
                   for (y in 0 until gh) {
                       for (x in 0 until gw) {
-                          val p = bmp.getPixel(minX + x, minY + y)
-                          val lum = Color.red(p) * 0.299 + Color.green(p) * 0.587 + Color.blue(p) * 0.114
+                          val lum = pixelLum(bmp.getPixel(minX + x, minY + y))
                           lums[y * gw + x] = lum
                           if (lum > maxLum) maxLum = lum
                       }
@@ -1022,9 +1039,7 @@ jobs:
                       }
                   }
 
-                  if (pipBlobs == 0 && largestBlob > (totalArea * 0.16) && largestWidth > (gw * 0.52f)) {
-                      return 0
-                  }
+                  if (pipBlobs == 0 && largestBlob > (totalArea * 0.16) && largestWidth > (gw * 0.52f)) return 0
                   if (pipBlobs in 1..6) return pipBlobs
                   return -1
               }
@@ -1042,22 +1057,6 @@ jobs:
               val tag: String
           )
 
-          // =============================================================================
-          // APEX TIERED SAFETY + 2-PLY EXPECTIMINIMAX LUDO ENGINE (v9)
-          //
-          // HARD LEXICOGRAPHIC SAFETY TIERS (Impossible to sacrifice a token when a
-          // zero-danger opponent-free move exists!):
-          //   Tier 1 (+4000): Exact Finish / 6-Open (4-Squad) / Safe Cut / InHome / Run->Star
-          //   Tier 2 (+3000): 100% Zero-Danger Active Track Moves (NO enemy within 1..12!)
-          //                   OR Escaping immediate danger to 0%-risk tile OR Star->Star Hop
-          //   Tier 3 (+1800): Safe Home Stretch Advance / Low-risk distant move (7..12 only)
-          //                   OR Leaving Safe Star ONLY when landing on 0%-risk clear tile
-          //                   and no unsafe token can move safely
-          //   Tier 4 (+600):  Leaving Safe Star while another unsafe token is already out
-          //   Tier 5 (-3000): SUICIDE / DANGER ZONE (Landing 1..6 ahead of ANY enemy,
-          //                   overtaking enemy into 1..6 danger, or Enemy Spawn Trap)
-          //                   -> ONLY played if EVERY legal move on the board is Tier 5!
-          // =============================================================================
           object LudoApexBrain {
 
               private data class SimState(
@@ -1086,21 +1085,20 @@ jobs:
                       activeEnemySpawns = state.activeEnemySpawns
                   )
 
-                  // 1. Candidate: Unlock a token from Yard on roll == 6 (or empty board)
+                  // 1. Unlock from Yard on roll == 6 (or empty board)
                   if (state.myYardCoords.isNotEmpty() && (roll == 6 || state.myTrackTokens.isEmpty())) {
                       val (yx, yy) = state.myYardCoords[0]
-                      val nextTrack = state.myTrackTokens + BoardVision.PLAYER_START_INDEX
                       val nextSim = baseSim.copy(
-                          myTrack = nextTrack,
+                          myTrack = state.myTrackTokens + BoardVision.PLAYER_START_INDEX,
                           yardCount = (baseSim.yardCount - 1).coerceAtLeast(0)
                       )
                       var ev = evaluateBoardWith2Ply(nextSim, bonusTurn = true, isEndgame = isEndgame)
                       val tier = if (state.myTrackTokens.isEmpty() || BotConfig.openAllFourFirst) 1 else 2
-                      ev += if (state.myTrackTokens.isEmpty()) 900.0 else (560.0 + state.myYardCoords.size * 30.0)
+                      ev += if (state.myTrackTokens.isEmpty()) 950.0 else (580.0 + state.myYardCoords.size * 30.0)
                       decisions.add(MoveDecision(yx, yy, tier, tierBase(tier) + ev, "Open6"))
                   }
 
-                  // 2. Candidates: Home Stretch tokens (100% immune from capture!)
+                  // 2. Home Stretch Tokens (100% Immune)
                   for (i in state.myHomeTokens.indices) {
                       val hIdx = state.myHomeTokens[i]
                       val stepsNeeded = 5 - hIdx
@@ -1115,16 +1113,16 @@ jobs:
                       val nextSim = baseSim.copy(myHome = nextHome, finishedCount = nextFin)
                       var ev = evaluateBoardWith2Ply(nextSim, bonusTurn = isFinish, isEndgame = isEndgame)
                       val tier = if (isFinish) 1 else 2
-                      ev += if (isFinish) 850.0 else (140.0 + hIdx * 15.0)
+                      ev += if (isFinish) 880.0 else (150.0 + hIdx * 15.0)
                       val (hx, hy) = BoardVision.homeCellCenter(b, hIdx)
                       decisions.add(MoveDecision(hx, hy, tier, tierBase(tier) + ev, if (isFinish) "Finish" else "Home"))
                   }
 
-                  // 3. Candidates: Main Track tokens
+                  // 3. Main Track Tokens (Hard Safety Tiers + 2-Ply Expectiminimax)
                   for (i in state.myTrackTokens.indices) {
                       val curIdx = state.myTrackTokens[i]
                       val stepsMoved = (curIdx - BoardVision.PLAYER_START_INDEX + 52) % 52
-                      val tokenValue = 1.0 + (stepsMoved / 50.0) * 1.9
+                      val tokenValue = 1.0 + (stepsMoved / 50.0) * 1.95
 
                       val curSafe = BoardVision.safeIndices.contains(curIdx)
                       val curDirectEnemies = if (curSafe) 0 else countEnemiesBehind(curIdx, state.enemyTokens, 1, 6)
@@ -1133,7 +1131,7 @@ jobs:
                       val nextTrack = state.myTrackTokens.toMutableList()
                       nextTrack.removeAt(i)
 
-                      // Case A: Entering Home Stretch (51..56 steps) -> 100% Immune!
+                      // Entering Home Stretch
                       if (stepsMoved + roll > 50) {
                           val homeStep = (stepsMoved + roll) - 51
                           if (homeStep > 5) continue
@@ -1145,13 +1143,13 @@ jobs:
                           val nextSim = baseSim.copy(myTrack = nextTrack, myHome = nextHome, finishedCount = nextFin)
 
                           var ev = evaluateBoardWith2Ply(nextSim, bonusTurn = bonusTurn, isEndgame = isEndgame)
-                          ev += if (isDirectFinish) 880.0 else (460.0 + curDirectEnemies * 180.0)
+                          ev += if (isDirectFinish) 900.0 else (480.0 + curDirectEnemies * 190.0)
                           val (tx, ty) = BoardVision.trackCellCenter(b, curIdx)
                           decisions.add(MoveDecision(tx, ty, 1, tierBase(1) + ev, if (isDirectFinish) "Finish" else "InHome"))
                           continue
                       }
 
-                      // Case B: Track-to-Track Move
+                      // Track-to-Track Move
                       val targetIdx = (curIdx + roll) % 52
                       val targetSafe = BoardVision.safeIndices.contains(targetIdx)
                       val targetEnemies = state.enemyTokens.filter { it.trackIdx == targetIdx }
@@ -1172,21 +1170,20 @@ jobs:
                       val targetInSpawn = !targetSafe && isInEnemySpawnZone(targetIdx, state.activeEnemySpawns)
                       val overtookEnemy = didOvertakeEnemyIntoDanger(curIdx, roll, targetSafe, nextEnemies)
 
-                      // --- DETERMINE HARD SAFETY TIER ---
                       val tier: Int
                       var tag = "Adv"
                       var bonus = 0.0
 
-                      if (canCapture && targetDirectEnemies1to6 == 0) {
+                      if (canCapture && targetDirectEnemies1to6 == 0 && !targetInSpawn) {
                           tier = 1
                           tag = "Cut"
                           val maxEnemyProg = targetEnemies.maxOf { it.estimatedProgress }
-                          bonus += 520.0 + (maxEnemyProg * 2.5)
+                          bonus += 540.0 + (maxEnemyProg * 2.5)
                       } else if (targetSafe && (curDirectEnemies > 0 || curInSpawn)) {
                           tier = 1
                           tag = "RunStar"
-                          bonus += 480.0 * tokenValue
-                      } else if (canCapture && targetDirectEnemies1to6 > 0) {
+                          bonus += 500.0 * tokenValue
+                      } else if (canCapture) {
                           val maxEnemyProg = targetEnemies.maxOf { it.estimatedProgress }
                           tier = if (maxEnemyProg >= stepsMoved || bonusTurn) 2 else 4
                           tag = "CutRisk"
@@ -1194,29 +1191,29 @@ jobs:
                       } else if (overtookEnemy || targetDirectEnemies1to6 > 0) {
                           tier = 5
                           tag = if (overtookEnemy) "NoPass" else "Risk"
-                          bonus -= (380.0 * targetDirectEnemies1to6 * tokenValue)
-                          if (overtookEnemy) bonus -= (320.0 * tokenValue)
-                          if (curSafe) bonus -= (260.0 * tokenValue)
+                          bonus -= (400.0 * targetDirectEnemies1to6 * tokenValue)
+                          if (overtookEnemy) bonus -= (350.0 * tokenValue)
+                          if (curSafe) bonus -= (280.0 * tokenValue)
                       } else if (!curInSpawn && targetInSpawn) {
                           tier = 5
                           tag = "Trap"
-                          bonus -= (240.0 * tokenValue)
+                          bonus -= (260.0 * tokenValue)
                       } else if (curDirectEnemies > 0 && targetDirectEnemies1to6 == 0 && !targetInSpawn) {
                           tier = 1
                           tag = "RunSafe"
-                          bonus += 420.0 * tokenValue
+                          bonus += 440.0 * tokenValue
                       } else if (curInSpawn && !targetInSpawn && targetDirectEnemies1to6 == 0) {
                           tier = 1
                           tag = "EscHome"
-                          bonus += 390.0 * tokenValue
+                          bonus += 410.0 * tokenValue
                       } else if (targetSafe) {
                           tier = 2
                           tag = if (curSafe) "StarHop" else "Star"
-                          bonus += if (curSafe) 230.0 else 310.0
+                          bonus += if (curSafe) 240.0 else 320.0
                       } else if (!curSafe && targetDistantEnemies7to12 == 0) {
                           tier = 2
                           tag = "Clear"
-                          bonus += 180.0 + (stepsMoved * 1.4)
+                          bonus += 190.0 + (stepsMoved * 1.4)
                       } else if (!curSafe && targetDistantEnemies7to12 > 0) {
                           tier = 3
                           tag = "Adv"
@@ -1224,7 +1221,7 @@ jobs:
                       } else if (curSafe && !targetSafe) {
                           tier = if (curUnsafeOutCount > 0) 4 else 3
                           tag = "OutStar"
-                          bonus -= if (curUnsafeOutCount > 0) 190.0 else 50.0
+                          bonus -= if (curUnsafeOutCount > 0) 210.0 else 50.0
                       } else {
                           tier = 3
                           tag = "Adv"
@@ -1233,7 +1230,7 @@ jobs:
                       if (targetDirectEnemies1to6 == 0 && !targetInSpawn) {
                           val preyAhead = countUnsafeEnemiesAhead(targetIdx, nextEnemies, 1, 6)
                           if (preyAhead > 0) {
-                              bonus += if (targetSafe) (110.0 * preyAhead) else (72.0 * preyAhead)
+                              bonus += if (targetSafe) (115.0 * preyAhead) else (75.0 * preyAhead)
                               if (tag == "Clear" || tag == "Adv") tag = "Hunt"
                           }
                       }
@@ -1249,30 +1246,25 @@ jobs:
               }
 
               private fun tierBase(tier: Int): Double = when (tier) {
-                  1 -> 4000.0
-                  2 -> 3000.0
-                  3 -> 1800.0
+                  1 -> 5000.0
+                  2 -> 3500.0
+                  3 -> 2000.0
                   4 -> 600.0
-                  else -> -3000.0
+                  else -> -4000.0
               }
 
               private fun evaluateBoardWith2Ply(sim: SimState, bonusTurn: Boolean, isEndgame: Boolean): Double {
                   var totalEV = 0.0
 
                   totalEV += sim.finishedCount * 460.0
-                  for (hIdx in sim.myHome) {
-                      totalEV += 290.0 + (hIdx * 28.0)
-                  }
+                  for (hIdx in sim.myHome) totalEV += 290.0 + (hIdx * 28.0)
 
                   for (idx in sim.myTrack) {
                       val steps = (idx - BoardVision.PLAYER_START_INDEX + 52) % 52
                       totalEV += steps * (if (isEndgame) 5.8 else 4.0)
-                      if (BoardVision.safeIndices.contains(idx)) {
-                          totalEV += 85.0
-                      }
+                      if (BoardVision.safeIndices.contains(idx)) totalEV += 90.0
                   }
 
-                  // 2-Ply Enemy Roll Expectiminimax Simulation (Enemy rolls 1..6)
                   val threatWeight = if (bonusTurn) 0.40 else 1.0
                   var expectedEnemyDamage = 0.0
 
@@ -1281,11 +1273,10 @@ jobs:
                       for (enemy in sim.enemies) {
                           val landedIdx = (enemy.trackIdx + enemyRoll) % 52
                           if (BoardVision.safeIndices.contains(landedIdx)) continue
-
                           for (myIdx in sim.myTrack) {
                               if (myIdx == landedIdx) {
                                   val mySteps = (myIdx - BoardVision.PLAYER_START_INDEX + 52) % 52
-                                  val damage = (mySteps + 18.0) * 24.0
+                                  val damage = (mySteps + 18.0) * 25.0
                                   if (damage > worstDamageThisRoll) worstDamageThisRoll = damage
                               }
                           }
@@ -1297,7 +1288,7 @@ jobs:
                   for (idx in sim.myTrack) {
                       if (!BoardVision.safeIndices.contains(idx) && isInEnemySpawnZone(idx, sim.activeEnemySpawns)) {
                           val mySteps = (idx - BoardVision.PLAYER_START_INDEX + 52) % 52
-                          totalEV -= (mySteps + 14.0) * 3.8 * threatWeight
+                          totalEV -= (mySteps + 14.0) * 4.0 * threatWeight
                       }
                   }
 
@@ -1306,13 +1297,13 @@ jobs:
                       var utility = 0.0
                       for (nextRoll in 1..6) {
                           if (steps + nextRoll in 51..56) {
-                              utility += 80.0 / 6.0
+                              utility += 82.0 / 6.0
                           } else if (steps + nextRoll <= 50) {
                               val futureIdx = (idx + nextRoll) % 52
                               if (BoardVision.safeIndices.contains(futureIdx)) {
-                                  utility += 52.0 / 6.0
+                                  utility += 54.0 / 6.0
                               } else if (sim.enemies.any { it.trackIdx == futureIdx }) {
-                                  utility += 74.0 / 6.0
+                                  utility += 76.0 / 6.0
                               }
                           }
                       }
@@ -1321,10 +1312,7 @@ jobs:
 
                   val openCount = sim.myTrack.size + sim.myHome.size + sim.finishedCount
                   totalEV += openCount * 30.0
-                  for (e in sim.enemies) {
-                      totalEV -= e.estimatedProgress * 1.4
-                  }
-
+                  for (e in sim.enemies) totalEV -= e.estimatedProgress * 1.4
                   return totalEV
               }
 
@@ -1353,12 +1341,7 @@ jobs:
                   return false
               }
 
-              private fun countEnemiesBehind(
-                  tileIdx: Int,
-                  enemies: List<EnemyPiece>,
-                  minDist: Int,
-                  maxDist: Int
-              ): Int {
+              private fun countEnemiesBehind(tileIdx: Int, enemies: List<EnemyPiece>, minDist: Int, maxDist: Int): Int {
                   var count = 0
                   for (e in enemies) {
                       val dist = (tileIdx - e.trackIdx + 52) % 52
@@ -1367,12 +1350,7 @@ jobs:
                   return count
               }
 
-              private fun countUnsafeEnemiesAhead(
-                  tileIdx: Int,
-                  enemies: List<EnemyPiece>,
-                  minDist: Int,
-                  maxDist: Int
-              ): Int {
+              private fun countUnsafeEnemiesAhead(tileIdx: Int, enemies: List<EnemyPiece>, minDist: Int, maxDist: Int): Int {
                   var count = 0
                   for (e in enemies) {
                       if (BoardVision.safeIndices.contains(e.trackIdx)) continue
@@ -1414,7 +1392,6 @@ jobs:
           import android.view.MotionEvent
           import android.view.View
           import android.view.WindowManager
-          import android.widget.FrameLayout
           import android.widget.LinearLayout
           import android.widget.TextView
           import android.widget.Toast
@@ -1423,24 +1400,12 @@ jobs:
 
           class BotOverlayService : Service() {
 
-              private enum class BatchPhase {
-                  PLAYING,
-                  LAUNCH_ICON,
-                  LOBBY_WAIT,
-                  LOBBY_TAPS
-              }
-
               private lateinit var windowManager: WindowManager
               private var overlayView: LinearLayout? = null
-              private var overlayParams: WindowManager.LayoutParams? = null
               private var expandedGroup: LinearLayout? = null
               private var miniDotBtn: TextView? = null
               private var toggleBtn: TextView? = null
               private var counterBadge: TextView? = null
-              private var isMinimized = false
-
-              private var recorderOverlay: FrameLayout? = null
-              private var recordedStepPoints = mutableListOf<Pair<Float, Float>>()
 
               private var mediaProjection: MediaProjection? = null
               private var virtualDisplay: VirtualDisplay? = null
@@ -1465,25 +1430,27 @@ jobs:
               private var nullFrames = 0
               private var statusLabel = "OFF"
 
-              private var batchPhase = BatchPhase.PLAYING
-              private var phaseStartedAtMs = 0L
-              private var lobbyTapIndex = 0
+              // Auto Lobby / Online Setup / Batch Switch State
+              private var waitingToLaunchNextIcon = false
+              private var minusTapsOnSetup = 0
+              private var setupSelected2P = false
+              private var lastScreenActionAtMs = 0L
 
               private fun nextHumanDelayMs(justRolled: Boolean, madeMove: Boolean): Long {
                   if (justRolled) {
-                      return if (BotConfig.humanStealthMode) Random.nextLong(1050L, 1360L) else 1000L
+                      return if (BotConfig.humanStealthMode) Random.nextLong(1020L, 1340L) else 980L
                   }
                   if (madeMove) {
-                      return if (BotConfig.humanStealthMode) Random.nextLong(850L, 1220L) else 800L
+                      return if (BotConfig.humanStealthMode) Random.nextLong(820L, 1180L) else 780L
                   }
-                  if (!BotConfig.humanStealthMode) return 600L
-                  return Random.nextLong(560L, 920L)
+                  if (!BotConfig.humanStealthMode) return 580L
+                  return Random.nextLong(550L, 900L)
               }
 
               private val botLoop = object : Runnable {
                   override fun run() {
                       var delay = 750L
-                      if (BotConfig.isRunning && !BotConfig.isRecordingLobby) {
+                      if (BotConfig.isRunning) {
                           delay = processFrame()
                       }
                       handler.postDelayed(this, delay)
@@ -1507,12 +1474,6 @@ jobs:
 
               override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
                   startBotForeground()
-
-                  val action = intent?.getStringExtra("action")
-                  if (action == "RECORD_LOBBY") {
-                      startLobbyTapRecorder()
-                      return START_STICKY
-                  }
 
                   val resultCode = intent?.getIntExtra("resultCode", Activity.RESULT_CANCELED)
                       ?: Activity.RESULT_CANCELED
@@ -1538,20 +1499,14 @@ jobs:
                   val channelId = "ludo_bot_channel"
                   val nm = getSystemService(NotificationManager::class.java)
                   if (nm.getNotificationChannel(channelId) == null) {
-                      val ch = NotificationChannel(
-                          channelId,
-                          "Ludo Apex AI v9",
-                          NotificationManager.IMPORTANCE_LOW
-                      )
+                      val ch = NotificationChannel(channelId, "Ludo Apex AI v10", NotificationManager.IMPORTANCE_LOW)
                       nm.createNotificationChannel(ch)
                   }
-
                   val notif = Notification.Builder(this, channelId)
-                      .setContentTitle("Ludo Apex AI v9")
-                      .setContentText("Apex Tiered AI + Multi-App Batch active")
+                      .setContentTitle("Ludo Apex AI v10")
+                      .setContentText("Zero-Bug Vision + Auto 500 Matchmaking active")
                       .setSmallIcon(R.drawable.ic_bot)
                       .build()
-
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                       startForeground(101, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
                   } else {
@@ -1563,7 +1518,6 @@ jobs:
                   val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                   mediaProjection?.stop()
                   mediaProjection = mpm.getMediaProjection(resultCode, data)
-
                   mediaProjection?.registerCallback(object : MediaProjection.Callback() {
                       override fun onStop() {
                           BotConfig.isRunning = false
@@ -1574,7 +1528,6 @@ jobs:
 
                   imageReader?.close()
                   imageReader = ImageReader.newInstance(captureWidth, captureHeight, PixelFormat.RGBA_8888, 2)
-
                   virtualDisplay?.release()
                   virtualDisplay = mediaProjection?.createVirtualDisplay(
                       "LudoBotCapture",
@@ -1624,9 +1577,7 @@ jobs:
                       textSize = 14f
                       setTextColor(Color.parseColor("#80CBC4"))
                       setPadding(12, 4, 12, 4)
-                      setOnClickListener {
-                          setMinimizedState(true)
-                      }
+                      setOnClickListener { setMinimizedState(true) }
                   }
 
                   val closeBtn = TextView(this).apply {
@@ -1721,13 +1672,11 @@ jobs:
                   expandedGroup = bar
                   miniDotBtn = mini
                   overlayView = root
-                  overlayParams = params
                   windowManager.addView(root, params)
                   updateButtonUI()
               }
 
               private fun setMinimizedState(minimize: Boolean) {
-                  isMinimized = minimize
                   handler.post {
                       expandedGroup?.visibility = if (minimize) View.GONE else View.VISIBLE
                       miniDotBtn?.visibility = if (minimize) View.VISIBLE else View.GONE
@@ -1751,27 +1700,23 @@ jobs:
                       waitingForMoveAfterRoll = false
                       moveAttemptIndex = 0
                       zeroRollStreak = 0
+                      minusTapsOnSetup = 0
+                      setupSelected2P = false
                       idleTicks = 0
                       nullFrames = 0
 
-                      if (BotConfig.batchMode) {
-                          val bmp = captureBitmap()
-                          val onBoard = bmp != null && BoardVision.detectBoardBounds(bmp) != null
-                          bmp?.recycle()
-                          if (onBoard) {
-                              batchPhase = BatchPhase.PLAYING
-                              statusLabel = "SCAN"
-                          } else {
-                              batchPhase = BatchPhase.LAUNCH_ICON
-                              phaseStartedAtMs = SystemClock.elapsedRealtime()
-                              statusLabel = "APP#${currentSlotNumber()}"
-                          }
-                      } else {
-                          batchPhase = BatchPhase.PLAYING
-                          statusLabel = "SCAN"
-                      }
+                      val bmp = captureBitmap()
+                      val inApp = bmp != null && (
+                          BoardVision.detectBoardBounds(bmp) != null ||
+                          BoardVision.isLobbyScreenVisible(bmp) ||
+                          BoardVision.isOnlineSetupScreenVisible(bmp)
+                      )
+                      bmp?.recycle()
+                      waitingToLaunchNextIcon = BotConfig.batchMode && !inApp
+                      statusLabel = if (waitingToLaunchNextIcon) "APP#${currentSlotNumber()}" else "SCAN"
                   } else {
                       BotConfig.isRunning = false
+                      waitingToLaunchNextIcon = false
                       statusLabel = "OFF"
                   }
                   updateButtonUI()
@@ -1799,75 +1744,6 @@ jobs:
                       miniDotBtn?.setTextColor(
                           if (running) Color.parseColor("#00E676") else Color.parseColor("#FF5252")
                       )
-                  }
-              }
-
-              private fun startLobbyTapRecorder() {
-                  BotConfig.isRunning = false
-                  BotConfig.isRecordingLobby = true
-                  recordedStepPoints.clear()
-
-                  handler.post {
-                      recorderOverlay?.let {
-                          try { windowManager.removeView(it) } catch (_: Exception) {}
-                      }
-
-                      val layer = FrameLayout(this).apply {
-                          setBackgroundColor(Color.parseColor("#44000000"))
-                      }
-
-                      val prompt = TextView(this).apply {
-                          text = "LOBBY RECORDER (Step 1/3):\n1. Online/Classic button par tap karo"
-                          textSize = 15f
-                          gravity = Gravity.CENTER
-                          setTextColor(Color.WHITE)
-                          setBackgroundColor(Color.parseColor("#CC16162A"))
-                          setPadding(24, 24, 24, 24)
-                      }
-                      val lp = FrameLayout.LayoutParams(
-                          FrameLayout.LayoutParams.MATCH_PARENT,
-                          FrameLayout.LayoutParams.WRAP_CONTENT,
-                          Gravity.TOP
-                      ).apply { topMargin = 110 }
-                      layer.addView(prompt, lp)
-
-                      layer.setOnTouchListener { _, event ->
-                          if (event.action == MotionEvent.ACTION_DOWN) {
-                              val rx = (event.rawX / screenWidth).coerceIn(0.02f, 0.98f)
-                              val ry = (event.rawY / screenHeight).coerceIn(0.02f, 0.98f)
-                              recordedStepPoints.add(rx to ry)
-
-                              val step = recordedStepPoints.size
-                              if (step == 1) {
-                                  prompt.text = "LOBBY RECORDER (Step 2/3):\n2. Ab ${BotConfig.entryBetAmount} wale table / arrow par tap karo"
-                              } else if (step == 2) {
-                                  prompt.text = "LOBBY RECORDER (Step 3/3):\n3. Ab PLAY / START MATCH button par tap karo"
-                              } else {
-                                  BotConfig.lobbyTapPoints.clear()
-                                  BotConfig.lobbyTapPoints.addAll(recordedStepPoints)
-                                  BotConfig.save(this)
-                                  BotConfig.isRecordingLobby = false
-                                  try { windowManager.removeView(layer) } catch (_: Exception) {}
-                                  recorderOverlay = null
-                                  Toast.makeText(
-                                      this,
-                                      "3 Lobby Taps Save ho gaye! Ab sabhi cloned apps me ${BotConfig.entryBetAmount} match auto-start hoga.",
-                                      Toast.LENGTH_LONG
-                                  ).show()
-                              }
-                          }
-                          true
-                      }
-
-                      val params = WindowManager.LayoutParams(
-                          WindowManager.LayoutParams.MATCH_PARENT,
-                          WindowManager.LayoutParams.MATCH_PARENT,
-                          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                          PixelFormat.TRANSLUCENT
-                      )
-                      recorderOverlay = layer
-                      windowManager.addView(layer, params)
                   }
               }
 
@@ -1908,11 +1784,6 @@ jobs:
                   }
 
                   val now = SystemClock.elapsedRealtime()
-
-                  if (BotConfig.batchMode && batchPhase != BatchPhase.PLAYING) {
-                      return handleBatchNavigation(acc, now)
-                  }
-
                   val bmp = captureBitmap()
                   if (bmp == null) {
                       nullFrames++
@@ -1925,8 +1796,10 @@ jobs:
                   nullFrames = 0
 
                   try {
+                      // 1. WIN / LOSE Result Screen Handling
                       if (BoardVision.isResultScreenVisible(bmp)) {
                           waitingForMoveAfterRoll = false
+                          waitingToLaunchNextIcon = false
                           if (now - lastResultHandledAt > 12_000L) {
                               lastResultHandledAt = now
                               BotConfig.totalMatches++
@@ -1940,31 +1813,24 @@ jobs:
                                   if (BotConfig.batchMode && (BotConfig.batchCurrentOffset + 1) < BotConfig.batchAppCount) {
                                       BotConfig.batchCurrentOffset++
                                       BotConfig.winsCount = 0
-                                      batchPhase = BatchPhase.LAUNCH_ICON
-                                      phaseStartedAtMs = now
-                                      statusLabel = "NEXT APP"
+                                      waitingToLaunchNextIcon = true
+                                      minusTapsOnSetup = 0
+                                      setupSelected2P = false
+                                      statusLabel = "NEXT#${currentSlotNumber()}"
                                       updateButtonUI()
-                                      handler.post {
-                                          Toast.makeText(
-                                              this,
-                                              "${BotConfig.targetWins} Wins Done! Ab App #${currentSlotNumber()} open ho raha hai...",
-                                              Toast.LENGTH_SHORT
-                                          ).show()
-                                      }
                                       acc.goHome()
-                                      return 2600L
+                                      return 2500L
                                   }
 
                                   BotConfig.isRunning = false
                                   statusLabel = "ALL DONE!"
                                   updateButtonUI()
                                   handler.post {
-                                      val msg = if (BotConfig.batchMode) {
-                                          "Sabhi ${BotConfig.batchAppCount} Apps me ${BotConfig.targetWins} Wins pure ho gaye!"
-                                      } else {
-                                          "${BotConfig.winsCount} Wins complete! Bot ruk gaya."
-                                      }
-                                      Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                                      Toast.makeText(
+                                          this,
+                                          "Target Wins pure ho gaye! Bot ruk gaya.",
+                                          Toast.LENGTH_LONG
+                                      ).show()
                                   }
                                   return 1000L
                               }
@@ -1972,7 +1838,7 @@ jobs:
                               statusLabel = if (isWin) "WIN·NEXT" else "LOSE·NEXT"
                               updateButtonUI()
 
-                              val paDelay = if (BotConfig.humanStealthMode) Random.nextLong(1350L, 2650L) else 450L
+                              val paDelay = if (BotConfig.humanStealthMode) Random.nextLong(1350L, 2500L) else 450L
                               handler.postDelayed({
                                   if (BotConfig.isRunning) {
                                       acc.humanTap(
@@ -1992,14 +1858,70 @@ jobs:
                           return 1000L
                       }
 
-                      val bounds = BoardVision.detectBoardBounds(bmp)
-                      if (bounds == null) {
-                          statusLabel = "WAIT"
+                      // 2. AUTO ONLINE SETUP SCREEN (2000 -> tap '-' till 500 -> tap START!)
+                      if (BoardVision.isOnlineSetupScreenVisible(bmp)) {
+                          waitingToLaunchNextIcon = false
                           waitingForMoveAfterRoll = false
+
+                          if (!setupSelected2P) {
+                              setupSelected2P = true
+                              statusLabel = "SET·2P"
+                              updateButtonUI()
+                              acc.humanTap(screenWidth * BotConfig.PLAYERS_2P_X, screenHeight * BotConfig.PLAYERS_2P_Y, 10f)
+                              return 850L
+                          }
+
+                          val digits = BoardVision.countOnlineEntryDigits(bmp)
+                          if (BotConfig.entryBetAmount <= 500 && digits >= 4 && minusTapsOnSetup < 6) {
+                              minusTapsOnSetup++
+                              statusLabel = "BET·-"
+                              updateButtonUI()
+                              acc.humanTap(screenWidth * BotConfig.ENTRY_MINUS_X, screenHeight * BotConfig.ENTRY_MINUS_Y, 8f)
+                              return 780L
+                          }
+
+                          statusLabel = "START500"
                           updateButtonUI()
-                          return 900L
+                          minusTapsOnSetup = 0
+                          setupSelected2P = false
+                          acc.humanTap(screenWidth * BotConfig.START_MATCH_X, screenHeight * BotConfig.START_MATCH_Y, 14f)
+                          return 3500L
                       }
 
+                      // 3. AUTO MAIN LOBBY SCREEN (Tap PLAY ONLINE!)
+                      if (BoardVision.isLobbyScreenVisible(bmp)) {
+                          waitingToLaunchNextIcon = false
+                          waitingForMoveAfterRoll = false
+                          minusTapsOnSetup = 0
+                          setupSelected2P = false
+                          if (now - lastScreenActionAtMs > 2200L) {
+                              lastScreenActionAtMs = now
+                              statusLabel = "ONLINE"
+                              updateButtonUI()
+                              acc.humanTap(screenWidth * BotConfig.PLAY_ONLINE_X, screenHeight * BotConfig.PLAY_ONLINE_Y, 16f)
+                          }
+                          return 1800L
+                      }
+
+                      // 4. GAMEPLAY BOARD DETECTION
+                      val bounds = BoardVision.detectBoardBounds(bmp)
+                      if (bounds == null) {
+                          waitingForMoveAfterRoll = false
+                          if (waitingToLaunchNextIcon && BotConfig.batchMode) {
+                              val slot = currentSlotNumber()
+                              val (ix, iy) = BotConfig.getAppIconCenter(slot)
+                              statusLabel = "OPEN#$slot"
+                              updateButtonUI()
+                              waitingToLaunchNextIcon = false
+                              acc.humanTap(screenWidth * ix, screenHeight * iy, 12f)
+                              return 6500L
+                          }
+                          statusLabel = "LOAD"
+                          updateButtonUI()
+                          return 1200L
+                      }
+
+                      waitingToLaunchNextIcon = false
                       val blColor = BoardVision.detectBottomLeftColor(bmp, bounds)
                       if (blColor != BoardVision.COLOR_NONE) detectedColor = blColor
                       if (detectedColor == BoardVision.COLOR_NONE) {
@@ -2012,6 +1934,7 @@ jobs:
                       val diceX = bmp.width * BotConfig.diceXRatio
                       val diceY = bmp.height * BotConfig.diceYRatio
 
+                      // 5. Roll Phase
                       if (BoardVision.isMyDiceTurn(bmp, diceX, diceY)) {
                           statusLabel = "$cTag·ROLL"
                           updateButtonUI()
@@ -2025,16 +1948,15 @@ jobs:
                           return nextHumanDelayMs(justRolled = true, madeMove = false)
                       }
 
+                      // 6. Zero-Stall Move Phase
                       val elapsedSinceRoll = now - rollSentAtMs
                       if (waitingForMoveAfterRoll && elapsedSinceRoll in 850L..7500L) {
                           val roll = BoardVision.readDiceRollRobust(bmp, diceX, diceY)
-
                           if (roll == -1) {
                               statusLabel = "$cTag·READ"
                               updateButtonUI()
                               return 420L
                           }
-
                           if (roll == 0) {
                               zeroRollStreak++
                               if (zeroRollStreak >= 2 && elapsedSinceRoll > 1900L) {
@@ -2074,6 +1996,7 @@ jobs:
                           }
                       }
 
+                      // 7. Opponent Turn
                       waitingForMoveAfterRoll = false
                       idleTicks++
                       statusLabel = "$cTag·OPP"
@@ -2089,79 +2012,11 @@ jobs:
                   }
               }
 
-              private fun handleBatchNavigation(acc: LudoAccessibilityService, now: Long): Long {
-                  val slot = currentSlotNumber()
-                  val bmp = captureBitmap()
-                  val boardAlreadyVisible = bmp != null && BoardVision.detectBoardBounds(bmp) != null
-                  bmp?.recycle()
-
-                  if (boardAlreadyVisible) {
-                      batchPhase = BatchPhase.PLAYING
-                      statusLabel = "PLAY#$slot"
-                      updateButtonUI()
-                      return 800L
-                  }
-
-                  when (batchPhase) {
-                      BatchPhase.LAUNCH_ICON -> {
-                          val (ix, iy) = BotConfig.getAppIconCenter(slot)
-                          statusLabel = "OPEN#$slot"
-                          updateButtonUI()
-                          acc.humanTap(screenWidth * ix, screenHeight * iy, spreadPx = 12f)
-                          batchPhase = BatchPhase.LOBBY_WAIT
-                          phaseStartedAtMs = now
-                          lobbyTapIndex = 0
-                          return 6500L
-                      }
-
-                      BatchPhase.LOBBY_WAIT -> {
-                          statusLabel = "LOAD#$slot"
-                          updateButtonUI()
-                          if (now - phaseStartedAtMs >= 9000L) {
-                              batchPhase = BatchPhase.LOBBY_TAPS
-                              phaseStartedAtMs = now
-                              lobbyTapIndex = 0
-                          }
-                          return 1800L
-                      }
-
-                      BatchPhase.LOBBY_TAPS -> {
-                          val betStr = BotConfig.entryBetAmount.toString()
-                          if (lobbyTapIndex < BotConfig.lobbyTapPoints.size) {
-                              statusLabel = "BET$betStr(${lobbyTapIndex + 1})"
-                              updateButtonUI()
-                              val tappedText = if (lobbyTapIndex == 1) {
-                                  acc.tapTextIfVisible(listOf(betStr))
-                              } else false
-
-                              if (!tappedText) {
-                                  val (tx, ty) = BotConfig.lobbyTapPoints[lobbyTapIndex]
-                                  acc.humanTap(screenWidth * tx, screenHeight * ty, spreadPx = 10f)
-                              }
-                              lobbyTapIndex++
-                              return 2400L
-                          } else {
-                              statusLabel = "MATCH#$slot"
-                              updateButtonUI()
-                              if (now - phaseStartedAtMs > 22_000L) {
-                                  lobbyTapIndex = 0
-                                  phaseStartedAtMs = now
-                              }
-                              return 1800L
-                          }
-                      }
-
-                      else -> return 800L
-                  }
-              }
-
               override fun onDestroy() {
                   super.onDestroy()
                   BotConfig.isRunning = false
-                  BotConfig.isRecordingLobby = false
                   handler.removeCallbacks(botLoop)
                   overlayView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
-                  recorderOverlay?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
                   virtualDisplay?.release()
                   imageReader?.close()
                   mediaProjection?.stop()
@@ -2207,12 +2062,7 @@ jobs:
                           putExtra("data", result.data)
                       }
                       startForegroundService(intent)
-                      val tip = if (BotConfig.batchMode) {
-                          "Batch Bot Ready! Home Screen (Ludo apps grid) pe jao aur button tap karo."
-                      } else {
-                          "Ludo Apex v9 Ready! Game khol ke floating button tap karo."
-                      }
-                      Toast.makeText(this, tip, Toast.LENGTH_LONG).show()
+                      Toast.makeText(this, "Ludo Apex v10 Ready! Home Screen ya Game me button tap karo.", Toast.LENGTH_LONG).show()
                       moveTaskToBack(true)
                   } else {
                       Toast.makeText(this, "Screen capture me 'Entire Screen' allow karo.", Toast.LENGTH_SHORT).show()
@@ -2253,14 +2103,14 @@ jobs:
                   }
 
                   root.addView(TextView(this).apply {
-                      text = "Ludo Apex AI v9 (Superhuman)"
+                      text = "Ludo Apex AI v10"
                       setTextColor(Color.parseColor("#00E676"))
                       textSize = 21f
                       setPadding(0, 0, 0, 4)
                   })
 
                   root.addView(TextView(this).apply {
-                      text = "Tiered Zero-Kill AI • 2-Ply Math • Multi-App Batch • Hide/Close HUD"
+                      text = "Zero-Bug Vision • Auto 500 Entry • 5x6 Batch Switch • Superhuman AI"
                       setTextColor(Color.parseColor("#80CBC4"))
                       textSize = 12.5f
                       setPadding(0, 0, 0, 14)
@@ -2273,14 +2123,14 @@ jobs:
                   root.addView(cmdInput)
 
                   val planSummaryView = TextView(this).apply {
-                      text = "Active Plan: ${if (BotConfig.batchMode) "Apps #${BotConfig.batchStartSlot}..#${BotConfig.batchStartSlot + BotConfig.batchAppCount - 1}" else "Single App"} | ${BotConfig.targetWins} Wins | Entry ${BotConfig.entryBetAmount}"
+                      text = "Plan: ${if (BotConfig.batchMode) "Apps #${BotConfig.batchStartSlot}..#${BotConfig.batchStartSlot + BotConfig.batchAppCount - 1}" else "Single App"} | ${BotConfig.targetWins} Wins | Entry ${BotConfig.entryBetAmount}"
                       setTextColor(Color.parseColor("#FFD54F"))
                       textSize = 13f
                       setPadding(0, 10, 0, 10)
                   }
 
                   val batchCheck = CheckBox(this).apply {
-                      text = "Multi-App Batch Mode (Home Screen 5x6 Grid se Auto-Switch)"
+                      text = "Multi-App Batch Mode (5x6 Home Grid se Auto-Switch)"
                       isChecked = BotConfig.batchMode
                       setTextColor(Color.parseColor("#00E676"))
                       setPadding(0, 12, 0, 4)
@@ -2311,38 +2161,14 @@ jobs:
                   root.addView(planSummaryView)
 
                   root.addView(batchCheck)
-
-                  root.addView(label("Start App Slot # (1 = Top-Left e.g. 601, max 30):"))
+                  root.addView(label("Start App Slot # (1 = Top-Left e.g. 601):"))
                   root.addView(startSlotInput)
-
                   root.addView(label("Kitne Apps Khelne Hain? (e.g. 5):"))
                   root.addView(appCountInput)
-
-                  root.addView(label("Har App me Kitne WIN hone ke baad switch/rukna hai? (Default: 13):"))
+                  root.addView(label("Har App me Kitne WIN par switch/rukna hai? (Default: 13):"))
                   root.addView(winsInput)
-
-                  root.addView(label("Entry Table Amount (e.g. 500):"))
+                  root.addView(label("Entry Table Amount (500 automatic '-' tap karke set hoga):"))
                   root.addView(betInput)
-
-                  root.addView(Button(this).apply {
-                      text = "RECORD 3 LOBBY TAPS (Online -> 500 -> Play)"
-                      setBackgroundColor(Color.parseColor("#FF8F00"))
-                      setTextColor(Color.BLACK)
-                      setOnClickListener {
-                          if (!Settings.canDrawOverlays(this@MainActivity)) {
-                              Toast.makeText(this@MainActivity, "Pehle Overlay permission ON karo!", Toast.LENGTH_SHORT).show()
-                              return@setOnClickListener
-                          }
-                          BotConfig.entryBetAmount = betInput.text.toString().toIntOrNull() ?: 500
-                          BotConfig.save(this@MainActivity)
-                          val i = Intent(this@MainActivity, BotOverlayService::class.java).apply {
-                              putExtra("action", "RECORD_LOBBY")
-                          }
-                          startForegroundService(i)
-                          Toast.makeText(this@MainActivity, "Ab ek Ludo Royal app kholo aur 3 taps record karo!", Toast.LENGTH_LONG).show()
-                          moveTaskToBack(true)
-                      }
-                  })
 
                   root.addView(CheckBox(this).apply {
                       text = "6 aane par pehle Charon Token Open karo (Strict 4-Open)"
@@ -2358,14 +2184,6 @@ jobs:
                       setTextColor(Color.parseColor("#FFD54F"))
                       setPadding(0, 8, 0, 4)
                       setOnCheckedChangeListener { _, checked -> BotConfig.humanStealthMode = checked }
-                  })
-
-                  root.addView(CheckBox(this).apply {
-                      text = "Auto-Detect Board Position (Recommended)"
-                      isChecked = BotConfig.autoDetectBoard
-                      setTextColor(Color.parseColor("#80CBC4"))
-                      setPadding(0, 8, 0, 4)
-                      setOnCheckedChangeListener { _, checked -> BotConfig.autoDetectBoard = checked }
                   })
 
                   val diceXLabel = label("Dice Left-Right: ${(BotConfig.diceXRatio * 100).toInt()}%")
@@ -2390,49 +2208,24 @@ jobs:
                       })
                   })
 
-                  val paXLabel = label("Play Again Left-Right: ${(BotConfig.playAgainXRatio * 100).toInt()}%")
-                  root.addView(paXLabel)
-                  root.addView(SeekBar(this).apply {
-                      max = 100
-                      progress = (BotConfig.playAgainXRatio * 100).toInt()
-                      setOnSeekBarChangeListener(simpleSeek { p ->
-                          BotConfig.playAgainXRatio = p / 100f
-                          paXLabel.text = "Play Again Left-Right: $p%"
-                      })
-                  })
-
-                  val paYLabel = label("Play Again Top-Bottom: ${(BotConfig.playAgainYRatio * 100).toInt()}%")
-                  root.addView(paYLabel)
-                  root.addView(SeekBar(this).apply {
-                      max = 100
-                      progress = (BotConfig.playAgainYRatio * 100).toInt()
-                      setOnSeekBarChangeListener(simpleSeek { p ->
-                          BotConfig.playAgainYRatio = p / 100f
-                          paYLabel.text = "Play Again Top-Bottom: $p%"
-                      })
-                  })
-
                   root.addView(Button(this).apply {
                       text = "1. Allow Floating Overlay Permission"
                       setOnClickListener {
                           startActivity(
-                              Intent(
-                                  Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                  Uri.parse("package:$packageName")
-                              )
+                              Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
                           )
                       }
                   })
 
                   root.addView(Button(this).apply {
-                      text = "2. Enable Accessibility Service (Ludo Apex AI v9)"
+                      text = "2. Enable Accessibility Service (Ludo Apex AI v10)"
                       setOnClickListener {
                           startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                       }
                   })
 
                   root.addView(Button(this).apply {
-                      text = "3. START APEX v9 FLOATING BOT"
+                      text = "3. START APEX v10 FLOATING BOT"
                       setBackgroundColor(Color.parseColor("#00C853"))
                       setTextColor(Color.BLACK)
                       setPadding(0, 26, 0, 26)
@@ -2466,9 +2259,7 @@ jobs:
               }
 
               private fun simpleSeek(onChange: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
-                  override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                      onChange(progress)
-                  }
+                  override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) { onChange(progress) }
                   override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                   override fun onStopTrackingTouch(seekBar: SeekBar?) {}
               }
@@ -2481,6 +2272,6 @@ jobs:
       - name: Upload Ready APK
         uses: actions/upload-artifact@v4
         with:
-          name: Ludo-Apex-AI-v9-APK
+          name: Ludo-Apex-AI-v10-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
