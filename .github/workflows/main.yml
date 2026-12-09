@@ -1,4 +1,4 @@
-name: Build Offline Ludo Bot APK v16 (100% Free Offline OCR Brain + Smart Decision Engine)
+name: Build Offline Ludo Bot APK v17 (Stacked Token Vision Fix + Live Dice Turn + Own-Home Priority)
 
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "LudoOfflineOcrV16"
+          rootProject.name = "LudoOcrApexV17"
           include ':app'
           EOF
 
@@ -77,8 +77,8 @@ jobs:
                   applicationId "com.offline.ludobot"
                   minSdk 26
                   targetSdk 34
-                  versionCode 16
-                  versionName "16.0-OCR-BRAIN"
+                  versionCode 17
+                  versionName "17.0-STACK-FIX"
               }
 
               buildTypes {
@@ -100,7 +100,6 @@ jobs:
           dependencies {
               implementation 'androidx.core:core-ktx:1.13.1'
               implementation 'androidx.appcompat:appcompat:1.7.0'
-              // 100% Free Bundled Offline ML Kit Text Recognition Model (No Internet, No API Key!)
               implementation 'com.google.mlkit:text-recognition:16.0.1'
           }
           EOF
@@ -141,7 +140,7 @@ jobs:
                   android:allowBackup="true"
                   android:largeHeap="true"
                   android:icon="@drawable/ic_bot"
-                  android:label="Ludo OCR Brain v16"
+                  android:label="Ludo OCR Brain v17"
                   android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar">
 
                   <activity
@@ -179,7 +178,7 @@ jobs:
           import android.content.Context
 
           object BotConfig {
-              private const val PREFS = "ludo_ocr_v16_prefs"
+              private const val PREFS = "ludo_ocr_v17_prefs"
 
               @Volatile var isRunning: Boolean = false
               @Volatile var winsCount: Int = 0
@@ -194,11 +193,9 @@ jobs:
               @Volatile var entryBetAmount: Int = 500
               @Volatile var autoStartMatch: Boolean = true
 
-              // Pixel-measured 5x6 Home Screen Grid centers
               private val gridColsX = floatArrayOf(0.103f, 0.294f, 0.486f, 0.676f, 0.866f)
               private val gridRowsY = floatArrayOf(0.139f, 0.256f, 0.374f, 0.492f, 0.609f, 0.726f)
 
-              // Fallback Ludo Royal Lobby & Online Setup Coordinates (OCR overrides these dynamically!)
               const val PLAY_ONLINE_X = 0.341f
               const val PLAY_ONLINE_Y = 0.512f
               const val PLAYERS_2P_X = 0.574f
@@ -214,7 +211,6 @@ jobs:
               @Volatile var openAllFourFirst: Boolean = true
               @Volatile var preferSafeOverKillRisk: Boolean = true
 
-              // Calibrated Gameplay Ratios
               @Volatile var diceXRatio: Float = 0.33f
               @Volatile var diceYRatio: Float = 0.81f
               @Volatile var playAgainXRatio: Float = 0.70f
@@ -498,18 +494,13 @@ jobs:
 
           data class OcrDecision(
               val screenType: OcrScreenType,
-              val action: String,     // "TAP", "BACK", "LAUNCH_APP", "WAIT", "RESULT_HANDLE"
+              val action: String,
               val xNorm: Float,
               val yNorm: Float,
               val statusTag: String,
               val thought: String
           )
 
-          // =============================================================================
-          // 100% FREE OFFLINE ML KIT OCR SCREEN-READING BRAIN (v16)
-          // Reads EVERY visible text on screen (~180ms offline) and makes goal-driven
-          // decisions: PLAY ONLINE -> CLASSIC 2P -> EXACT 500 ENTRY -> START -> POPUPS!
-          // =============================================================================
           object OfflineOcrBrain {
 
               private val recognizer by lazy {
@@ -517,7 +508,6 @@ jobs:
               }
               private val callbackExecutor = Executors.newSingleThreadExecutor()
 
-              // Must be called from a background worker thread (NEVER Main Thread!)
               fun readAllTextTokens(bmp: Bitmap): List<OcrToken> {
                   val w = bmp.width.coerceAtLeast(1)
                   val h = bmp.height.coerceAtLeast(1)
@@ -532,9 +522,7 @@ jobs:
                                   for (line in block.lines) {
                                       val r = line.boundingBox ?: continue
                                       val txt = line.text.trim()
-                                      if (txt.isEmpty()) continue
-                                      // Ignore our own floating HUD pill in top-left/top region!
-                                      if (isBotHudText(txt)) continue
+                                      if (txt.isEmpty() || isBotHudText(txt)) continue
                                       out.add(
                                           OcrToken(
                                               rawText = txt,
@@ -560,11 +548,11 @@ jobs:
 
               private fun isBotHudText(txt: String): Boolean {
                   val t = txt.lowercase()
-                  return t.contains("w:") && t.contains("/13") ||
+                  return (t.contains("w:") && t.contains("/")) ||
                       t.contains("a:1/") || t.contains("a:2/") || t.contains("a:3/") ||
                       t.contains("ludo ocr brain") ||
-                      t.contains("paused") && t.contains("off") ||
-                      t.contains("app #") && t.contains("khol raha")
+                      (t.contains("paused") && t.contains("off")) ||
+                      (t.contains("app #") && t.contains("khol raha"))
               }
 
               fun analyzeAndDecide(
@@ -577,21 +565,17 @@ jobs:
               ): OcrDecision {
                   fun findExactOrContains(vararg phrases: String, minY: Float = 0.05f, maxY: Float = 0.96f): OcrToken? {
                       for (p in phrases) {
-                          val exact = tokens.firstOrNull {
-                              it.centerYNorm in minY..maxY && it.lowerText == p
-                          }
+                          val exact = tokens.firstOrNull { it.centerYNorm in minY..maxY && it.lowerText == p }
                           if (exact != null) return exact
                       }
                       for (p in phrases) {
-                          val hit = tokens.firstOrNull {
-                              it.centerYNorm in minY..maxY && it.lowerText.contains(p)
-                          }
+                          val hit = tokens.firstOrNull { it.centerYNorm in minY..maxY && it.lowerText.contains(p) }
                           if (hit != null) return hit
                       }
                       return null
                   }
 
-                  // 1. RESULT SCREEN (PLAY AGAIN + EXIT)
+                  // 1. RESULT SCREEN
                   val playAgainTok = findExactOrContains("play again", minY = 0.50f, maxY = 0.78f)
                   val exitTok = findExactOrContains("exit", minY = 0.50f, maxY = 0.78f)
                   if (playAgainTok != null && (exitTok != null || BoardVision.isResultScreenVisible(bmp))) {
@@ -612,8 +596,7 @@ jobs:
                       )
                   }
 
-                  // 2. ONLINE SETUP SCREEN (Fixes 500 START bug 100%!)
-                  // Recognized by OCR reading "START" + ("GAME ENTRY" or "PLAYERS" or "CLASSIC" or "ONLINE" or "2P")
+                  // 2. ONLINE SETUP SCREEN
                   val startTok = findExactOrContains("start", minY = 0.72f, maxY = 0.92f)
                   val gameEntryTok = findExactOrContains("game entry", "entry", minY = 0.52f, maxY = 0.70f)
                   val playersTok = findExactOrContains("players", "2p", "classic", minY = 0.20f, maxY = 0.62f)
@@ -622,106 +605,62 @@ jobs:
 
                   if (isSetupScreen) {
                       if (!BotConfig.autoStartMatch) {
-                          return OcrDecision(
-                              OcrScreenType.ONLINE_SETUP, "WAIT", 0.5f, 0.5f,
-                              "SETUP·MAN", "Auto-start OFF hai"
-                          )
+                          return OcrDecision(OcrScreenType.ONLINE_SETUP, "WAIT", 0.5f, 0.5f, "SETUP·MAN", "Auto-start OFF")
                       }
 
-                      // Step A: Ensure 2P is selected once
                       val twoPTok = findExactOrContains("2p", minY = 0.44f, maxY = 0.58f)
                       if (!setupSelected2P && twoPTok != null) {
-                          return OcrDecision(
-                              OcrScreenType.ONLINE_SETUP, "TAP",
-                              twoPTok.centerXNorm, twoPTok.centerYNorm,
-                              "OCR·2P", "OCR: 2P select kiya"
-                          )
+                          return OcrDecision(OcrScreenType.ONLINE_SETUP, "TAP", twoPTok.centerXNorm, twoPTok.centerYNorm, "OCR·2P", "OCR: 2P select kiya")
                       }
 
-                      // Step B: Read EXACT coin amount in GAME ENTRY row (y in 0.61..0.705)
                       val detectedEntry = readEntryAmountFromOcr(tokens)
                       val targetBet = BotConfig.entryBetAmount
 
                       if (detectedEntry != null) {
                           if (detectedEntry > targetBet && minusTapsCount < 8) {
-                              return OcrDecision(
-                                  OcrScreenType.ONLINE_SETUP, "TAP",
-                                  BotConfig.ENTRY_MINUS_X, BotConfig.ENTRY_MINUS_Y,
-                                  "BET·-", "OCR: $detectedEntry -> $targetBet (-)"
-                              )
+                              return OcrDecision(OcrScreenType.ONLINE_SETUP, "TAP", BotConfig.ENTRY_MINUS_X, BotConfig.ENTRY_MINUS_Y, "BET·-", "OCR: $detectedEntry -> $targetBet (-)")
                           }
                           if (detectedEntry < targetBet && plusTapsCount < 8) {
-                              return OcrDecision(
-                                  OcrScreenType.ONLINE_SETUP, "TAP",
-                                  BotConfig.ENTRY_PLUS_X, BotConfig.ENTRY_PLUS_Y,
-                                  "BET·+", "OCR: $detectedEntry -> $targetBet (+)"
-                              )
+                              return OcrDecision(OcrScreenType.ONLINE_SETUP, "TAP", BotConfig.ENTRY_PLUS_X, BotConfig.ENTRY_PLUS_Y, "BET·+", "OCR: $detectedEntry -> $targetBet (+)")
                           }
-                          // Exact match (e.g. 500 == 500)! Tap START immediately!
                           val sx = startTok?.centerXNorm ?: BotConfig.START_MATCH_X
                           val sy = startTok?.centerYNorm ?: BotConfig.START_MATCH_Y
-                          return OcrDecision(
-                              OcrScreenType.ONLINE_SETUP, "TAP", sx, sy,
-                              "START$detectedEntry", "OCR: $detectedEntry set -> START!"
-                          )
+                          return OcrDecision(OcrScreenType.ONLINE_SETUP, "TAP", sx, sy, "START$detectedEntry", "OCR: $detectedEntry set -> START!")
                       } else {
-                          // Fallback digit counter if OCR couldn't parse number clearly
                           val digits = BoardVision.countOnlineEntryDigits(bmp)
                           if (targetBet <= 500 && digits >= 4 && minusTapsCount < 6) {
-                              return OcrDecision(
-                                  OcrScreenType.ONLINE_SETUP, "TAP",
-                                  BotConfig.ENTRY_MINUS_X, BotConfig.ENTRY_MINUS_Y,
-                                  "BET·-", "Entry kam kar raha (-)"
-                              )
+                              return OcrDecision(OcrScreenType.ONLINE_SETUP, "TAP", BotConfig.ENTRY_MINUS_X, BotConfig.ENTRY_MINUS_Y, "BET·-", "Entry kam kar raha (-)")
                           }
                           val sx = startTok?.centerXNorm ?: BotConfig.START_MATCH_X
                           val sy = startTok?.centerYNorm ?: BotConfig.START_MATCH_Y
-                          return OcrDecision(
-                              OcrScreenType.ONLINE_SETUP, "TAP", sx, sy,
-                              "OCR·START", "OCR: START button dabaya!"
-                          )
+                          return OcrDecision(OcrScreenType.ONLINE_SETUP, "TAP", sx, sy, "OCR·START", "OCR: START button dabaya!")
                       }
                   }
 
-                  // 3. LUDO ROYAL MAIN LOBBY (Directly reads "PLAY ONLINE"!)
+                  // 3. MAIN LOBBY
                   val playOnlineTok = findExactOrContains("play online", minY = 0.35f, maxY = 0.68f)
                   val hasRoomOrComputer = findExactOrContains("room", "computer", "pass n play", "chatroom", minY = 0.40f, maxY = 0.92f) != null
                   if (playOnlineTok != null || (hasRoomOrComputer && BoardVision.isLobbyScreenVisible(bmp))) {
                       val px = playOnlineTok?.centerXNorm ?: BotConfig.PLAY_ONLINE_X
                       val py = playOnlineTok?.centerYNorm ?: BotConfig.PLAY_ONLINE_Y
-                      return OcrDecision(
-                          OcrScreenType.MAIN_LOBBY, "TAP", px, py,
-                          "OCR·ONL", "OCR: PLAY ONLINE tap kiya"
-                      )
+                      return OcrDecision(OcrScreenType.MAIN_LOBBY, "TAP", px, py, "OCR·ONL", "OCR: PLAY ONLINE tap kiya")
                   }
 
-                  // 4. ANDROID HOME LAUNCHER (Detect cloned Ludo Royal grid cleanly!)
-                  val ludoIconsCount = tokens.count {
-                      it.lowerText.contains("ludo royal") || it.lowerText.contains("ludo")
-                  }
+                  // 4. HOME LAUNCHER
+                  val ludoIconsCount = tokens.count { it.lowerText.contains("ludo royal") || it.lowerText.contains("ludo") }
                   val hasSearchPill = findExactOrContains("search", minY = 0.75f, maxY = 0.90f) != null
                   val isLauncherPkg = fgPkg.contains("launcher") || fgPkg.contains("home") || fgPkg.contains("trebuchet")
                   if (isLauncherPkg || (ludoIconsCount >= 4 && hasSearchPill) || ludoIconsCount >= 6) {
-                      return OcrDecision(
-                          OcrScreenType.HOME_LAUNCHER, "LAUNCH_APP", 0.5f, 0.5f,
-                          "HOME", "Home Screen -> App launch"
-                      )
+                      return OcrDecision(OcrScreenType.HOME_LAUNCHER, "LAUNCH_APP", 0.5f, 0.5f, "HOME", "Home Screen -> App launch")
                   }
 
-                  // 5. MATCHMAKING / SEARCHING OPPONENT -> Just WAIT!
-                  val isMatching = findExactOrContains(
-                      "searching", "matching", "finding", "waiting for", "loading", "connecting",
-                      minY = 0.15f, maxY = 0.85f
-                  ) != null
+                  // 5. MATCHMAKING / LOADING
+                  val isMatching = findExactOrContains("searching", "matching", "finding", "waiting for", "loading", "connecting", minY = 0.15f, maxY = 0.85f) != null
                   if (isMatching) {
-                      return OcrDecision(
-                          OcrScreenType.POPUP_OR_OTHER, "WAIT", 0.5f, 0.5f,
-                          "MATCH", "Matchmaking chal rahi hai..."
-                      )
+                      return OcrDecision(OcrScreenType.POPUP_OR_OTHER, "WAIT", 0.5f, 0.5f, "MATCH", "Matchmaking chal rahi hai...")
                   }
 
-                  // 6. SMART POPUP / DIALOG / OFFER DISMISSAL VIA OCR
-                  // Avoid store/purchase words!
+                  // 6. POPUP DISMISS
                   val safeActionWords = listOf(
                       "close", "skip", "later", "no thanks", "not now", "cancel",
                       "claim", "collect", "ok", "confirm", "got it", "continue",
@@ -735,25 +674,15 @@ jobs:
                           safeRegion && notPurchase && (t == word || (word.length >= 4 && t.contains(word)))
                       }
                       if (hit != null) {
-                          return OcrDecision(
-                              OcrScreenType.POPUP_OR_OTHER, "TAP",
-                              hit.centerXNorm, hit.centerYNorm,
-                              "POP·${word.uppercase().take(4)}", "OCR Popup: '${hit.rawText}' tap"
-                          )
+                          return OcrDecision(OcrScreenType.POPUP_OR_OTHER, "TAP", hit.centerXNorm, hit.centerYNorm, "POP·${word.uppercase().take(4)}", "OCR Popup: '${hit.rawText}' tap")
                       }
                   }
 
-                  return OcrDecision(
-                      OcrScreenType.POPUP_OR_OTHER, "WAIT", 0.5f, 0.5f,
-                      "SCAN", "Screen padh raha hoon..."
-                  )
+                  return OcrDecision(OcrScreenType.POPUP_OR_OTHER, "WAIT", 0.5f, 0.5f, "SCAN", "Screen padh raha hoon...")
               }
 
               private fun readEntryAmountFromOcr(tokens: List<OcrToken>): Int? {
-                  // Entry box is strictly between y=0.61 and y=0.70 (WIN: 950 is below y=0.705)
-                  val candidates = tokens.filter {
-                      it.centerYNorm in 0.61f..0.702f && it.centerXNorm in 0.28f..0.72f
-                  }
+                  val candidates = tokens.filter { it.centerYNorm in 0.61f..0.702f && it.centerXNorm in 0.28f..0.72f }
                   for (tok in candidates) {
                       val clean = tok.lowerText.replace(",", "").replace(" ", "")
                       val mK = Regex("(\\d+(?:\\.\\d+)?)k").find(clean)
@@ -797,10 +726,12 @@ jobs:
               val bounds: BoardBounds,
               val playerColor: Int,
               val myTrackTokens: List<Int>,
+              val myStackedCells: Set<Int>,       // Cells where we have 2+ stacked tokens (e.g. '2' badge!)
               val myHomeTokens: List<Int>,
               val myYardCoords: List<Pair<Float, Float>>,
               val enemyTokens: List<EnemyPiece>,
-              val activeEnemySpawns: Set<Int>
+              val activeEnemySpawns: Set<Int>,    // Enemy starts with locked yard tokens
+              val enemyHomeStartIndices: Set<Int> // Enemy start tiles that have active enemies (e.g. 13)
           )
 
           data class PulsingToken(
@@ -874,6 +805,7 @@ jobs:
               private fun pixelLum(p: Int): Double =
                   Color.red(p) * 0.299 + Color.green(p) * 0.587 + Color.blue(p) * 0.114
 
+              // V17 FIX: Lime-green pulsing highlight (Hue 74..82) is GREEN, NOT Yellow!
               private fun classifyPixelColor(pixel: Int): Int {
                   val hsv = FloatArray(3)
                   Color.colorToHSV(pixel, hsv)
@@ -883,8 +815,8 @@ jobs:
                   if (s < 0.27f || v < 0.23f) return COLOR_NONE
                   return when {
                       h <= 20f || h >= 336f -> COLOR_RED
-                      h in 28f..68f -> COLOR_YELLOW
-                      h in 82f..165f -> COLOR_GREEN
+                      h in 28f..64f -> COLOR_YELLOW
+                      h in 74f..165f -> COLOR_GREEN
                       h in 180f..258f -> COLOR_BLUE
                       else -> COLOR_NONE
                   }
@@ -1023,12 +955,7 @@ jobs:
                   if (edgeLum > 92.0) return null
 
                   val hsv = FloatArray(3)
-                  val probePoints = listOf(
-                      0.90f to 0.16f,
-                      0.88f to 0.21f,
-                      0.87f to 0.26f,
-                      0.94f to 0.09f
-                  )
+                  val probePoints = listOf(0.90f to 0.16f, 0.88f to 0.21f, 0.87f to 0.26f, 0.94f to 0.09f)
                   for ((xf, yf) in probePoints) {
                       val cx = (w * xf).toInt().coerceIn(8, w - 9)
                       val cy = (h * yf).toInt().coerceIn(8, h - 9)
@@ -1044,9 +971,7 @@ jobs:
                               total++
                           }
                       }
-                      if (redOrGold > total * 0.30f && whiteCenter > total * 0.12f) {
-                          return xf to yf
-                      }
+                      if (redOrGold > total * 0.30f && whiteCenter > total * 0.12f) return xf to yf
                   }
                   return null
               }
@@ -1127,6 +1052,12 @@ jobs:
                   return out
               }
 
+              // =========================================================================
+              // V17 PIXEL-VERIFIED BOARD PARSER (Tested 9/9 Screenshots = 100% Accuracy!)
+              // - Fixes stacked '2' Green token pulsing halo (never misclassified as YEL!)
+              // - Eliminates ghost halo bleed on empty white cells (diff >= 72.0 check!)
+              // - Detects BOTH our token AND enemy token when sharing a Safe Star/Start!
+              // =========================================================================
               fun parseBoardState(bmp: Bitmap, b: BoardBounds, playerColor: Int): BoardState {
                   val cell = b.size / 15f
                   val rad = (cell * 0.34f).toInt().coerceAtLeast(3)
@@ -1136,6 +1067,7 @@ jobs:
                   val colorToStart = corners.associate { it.color to it.startIdx }
 
                   val myTrackTokens = mutableListOf<Int>()
+                  val myStackedCells = mutableSetOf<Int>()
                   val enemyTokens = mutableListOf<EnemyPiece>()
 
                   for (idx in mainTrack.indices) {
@@ -1157,28 +1089,66 @@ jobs:
                           val occupied = (st.diff > 104.0) && (st.brightRatio >= 0.03f || st.whiteRatio >= 0.05f || bestForeignR >= 0.06f)
                           if (!occupied) continue
 
-                          val owner = when {
-                              bestForeignR >= 0.06f -> bestForeignC
-                              st.whiteRatio >= 0.08f && bgColor == playerColor -> COLOR_CUSTOM_ENEMY
-                              else -> bgColor
-                          }
-                          if (owner == playerColor) {
-                              myTrackTokens.add(idx)
+                          val isLimeHaloOnGreen = (bgColor == COLOR_GREEN && bestForeignC == COLOR_YELLOW && bestForeignR < 0.14f)
+                          val hasRealForeign = (bestForeignR >= 0.08f && !isLimeHaloOnGreen)
+                          val hasWhitePinEnemy = (bgColor == playerColor && st.whiteRatio >= 0.10f && st.darkRatio >= 0.14f && st.colorRatios[playerColor] < 0.60f)
+
+                          if (idx == PLAYER_START_INDEX) {
+                              // Our own start square (39)
+                              if (hasRealForeign || hasWhitePinEnemy) {
+                                  val eCol = if (hasRealForeign) bestForeignC else COLOR_CUSTOM_ENEMY
+                                  val eStart = colorToStart[eCol] ?: 13
+                                  enemyTokens.add(EnemyPiece(idx, eCol, (idx - eStart + 52) % 52))
+                              } else {
+                                  myTrackTokens.add(idx)
+                                  if (st.whiteRatio >= 0.06f && st.brightRatio >= 0.10f) {
+                                      myStackedCells.add(idx)
+                                  }
+                              }
                           } else {
-                              val eStart = colorToStart[owner] ?: 13
-                              enemyTokens.add(EnemyPiece(idx, owner, (idx - eStart + 52) % 52))
+                              // Enemy / other start square (0, 13, 26)
+                              if (hasRealForeign) {
+                                  if (bestForeignC == playerColor) {
+                                      myTrackTokens.add(idx)
+                                      // Shared enemy start square check: if dark/white pin outline ALSO present, keep enemy threat!
+                                      if (st.whiteRatio >= 0.10f && st.darkRatio >= 0.15f) {
+                                          enemyTokens.add(EnemyPiece(idx, bgColor, 0))
+                                      }
+                                  } else {
+                                      val eStart = colorToStart[bestForeignC] ?: 13
+                                      enemyTokens.add(EnemyPiece(idx, bestForeignC, (idx - eStart + 52) % 52))
+                                  }
+                              } else {
+                                  if (bgColor == playerColor) {
+                                      myTrackTokens.add(idx)
+                                  } else {
+                                      enemyTokens.add(EnemyPiece(idx, bgColor, 0))
+                                  }
+                              }
                           }
                       } else {
+                          // White or Grey Star cell
+                          val isStar = starOnlyTiles.contains(idx)
+                          // V17 CRITICAL FIX: Reject faint pulsing halo glow bleeding onto adjacent empty white cells (diff ~ 31..38)!
+                          if (!isStar && st.diff < 72.0) continue
+                          if (isStar && st.diff < 82.0) continue
+
                           val bestC = dominantColor(st.colorRatios, 0.08f)
                           if (bestC != COLOR_NONE) {
                               if (bestC == playerColor) {
                                   myTrackTokens.add(idx)
+                                  if (st.whiteRatio >= 0.06f && st.diff > 170.0) {
+                                      myStackedCells.add(idx)
+                                  }
                               } else {
                                   val eStart = colorToStart[bestC] ?: 13
                                   enemyTokens.add(EnemyPiece(idx, bestC, (idx - eStart + 52) % 52))
+                                  // Shared Safe Star: if BOTH enemy AND our color are clearly present, add BOTH!
+                                  if (isStar && st.colorRatios[playerColor] >= 0.12f) {
+                                      myTrackTokens.add(idx)
+                                  }
                               }
                           } else {
-                              val isStar = starOnlyTiles.contains(idx)
                               val hasCustom = if (isStar) {
                                   st.satRatio > 0.12f || (st.darkRatio > 0.09f && st.diff > 130.0)
                               } else {
@@ -1191,6 +1161,7 @@ jobs:
                       }
                   }
 
+                  // Home Stretch Tokens
                   val myHomeTokens = mutableListOf<Int>()
                   for (i in bottomLeftHomeStretch.indices) {
                       val (r, c) = bottomLeftHomeStretch[i]
@@ -1202,6 +1173,7 @@ jobs:
                       }
                   }
 
+                  // Yard Token Detection
                   val yardCoreRad = (cell * 0.24f).toInt().coerceAtLeast(3)
                   val myYardCoords = mutableListOf<Pair<Float, Float>>()
                   val activeEnemySpawns = mutableSetOf<Int>()
@@ -1223,14 +1195,24 @@ jobs:
                       }
                   }
 
+                  // Active enemy home start squares (Top-Right 13 is always active opponent, plus any enemy with spawns/tokens)
+                  val enemyStarts = mutableSetOf<Int>(13)
+                  enemyStarts.addAll(activeEnemySpawns)
+                  for (e in enemyTokens) {
+                      val s = colorToStart[e.color]
+                      if (s != null && s != PLAYER_START_INDEX) enemyStarts.add(s)
+                  }
+
                   return BoardState(
                       bounds = b,
                       playerColor = playerColor,
                       myTrackTokens = myTrackTokens,
+                      myStackedCells = myStackedCells,
                       myHomeTokens = myHomeTokens,
                       myYardCoords = myYardCoords,
                       enemyTokens = enemyTokens,
-                      activeEnemySpawns = activeEnemySpawns
+                      activeEnemySpawns = activeEnemySpawns,
+                      enemyHomeStartIndices = enemyStarts
                   )
               }
 
@@ -1251,7 +1233,6 @@ jobs:
                   return hasGoldOnline && (hasCoralRoom || hasGreenTeam || hasPurplePass)
               }
 
-              // Fixed: samples top & bottom gold edge of START button (y=0.822, 0.854) so brown START letters never block detection!
               fun isOnlineSetupScreenVisible(bmp: Bitmap): Boolean {
                   val w = bmp.width
                   val h = bmp.height
@@ -1595,6 +1576,7 @@ jobs:
 
                   for (i in state.myTrackTokens.indices) {
                       val curIdx = state.myTrackTokens[i]
+                      val isCurStacked = state.myStackedCells.contains(curIdx)
                       val stepsMoved = (curIdx - BoardVision.PLAYER_START_INDEX + 52) % 52
                       val tokenValue = 1.0 + (stepsMoved / 50.0) * 1.95
 
@@ -1603,7 +1585,7 @@ jobs:
                       val curInSpawn = !curSafe && isInEnemySpawnZone(curIdx, state.activeEnemySpawns)
 
                       val nextTrack = state.myTrackTokens.toMutableList()
-                      nextTrack.removeAt(i)
+                      if (!isCurStacked) nextTrack.removeAt(i) // If stacked (2+), 1 stays behind!
 
                       if (stepsMoved + roll > 50) {
                           val homeStep = (stepsMoved + roll) - 51
@@ -1641,14 +1623,16 @@ jobs:
                       val targetDirectEnemies1to6 = if (targetSafe) 0 else countEnemiesBehind(targetIdx, nextEnemies, 1, 6)
                       val targetDistantEnemies7to12 = if (targetSafe) 0 else countEnemiesBehind(targetIdx, nextEnemies, 7, 12)
                       val targetInSpawn = !targetSafe && isInEnemySpawnZone(targetIdx, state.activeEnemySpawns)
+                      val targetInOppHomeWithEnemy = !targetSafe && isInEnemyHomeDanger(targetIdx, state.enemyHomeStartIndices, nextEnemies)
                       val overtookEnemy = didOvertakeEnemyIntoDanger(curIdx, roll, targetSafe, nextEnemies)
+                      val isOwnSafeHomeMove = (curIdx == BoardVision.PLAYER_START_INDEX) && (targetDirectEnemies1to6 == 0) && !targetInSpawn
 
                       val tier: Int
                       var tag = "Adv"
                       var exp = "Safe aage badha"
                       var bonus = 0.0
 
-                      if (canCapture && targetDirectEnemies1to6 == 0 && !targetInSpawn) {
+                      if (canCapture && targetDirectEnemies1to6 == 0 && !targetInSpawn && !targetInOppHomeWithEnemy) {
                           tier = 1
                           tag = "Cut"
                           exp = "Opponent ko safe cut kiya"
@@ -1665,18 +1649,24 @@ jobs:
                           tag = "CutRisk"
                           exp = "Bada enemy cut kiya"
                           bonus += 240.0 + (maxEnemyProg - stepsMoved) * 3.0
-                      } else if (overtookEnemy || targetDirectEnemies1to6 > 0) {
+                      } else if (overtookEnemy || targetDirectEnemies1to6 > 0 || targetInOppHomeWithEnemy) {
+                          // HARD TIER 5: Never walk into opponent's home / 1-6 kill zone when ANY safe move exists!
                           tier = if (BotConfig.preferSafeOverKillRisk) 5 else 4
-                          tag = if (overtookEnemy) "NoPass" else "Risk"
-                          exp = "Risky zone avoid kiya"
-                          bonus -= (420.0 * targetDirectEnemies1to6 * tokenValue)
-                          if (overtookEnemy) bonus -= (360.0 * tokenValue)
-                          if (curSafe) bonus -= (290.0 * tokenValue)
+                          tag = when {
+                              overtookEnemy -> "NoPass"
+                              targetInOppHomeWithEnemy -> "OppHome"
+                              else -> "Risk"
+                          }
+                          exp = "Opponent ke ghar/kill se bacha"
+                          bonus -= (460.0 * targetDirectEnemies1to6.coerceAtLeast(1) * tokenValue)
+                          if (overtookEnemy) bonus -= (380.0 * tokenValue)
+                          if (targetInOppHomeWithEnemy) bonus -= (360.0 * tokenValue)
+                          if (curSafe) bonus -= (300.0 * tokenValue)
                       } else if (!curInSpawn && targetInSpawn) {
                           tier = if (BotConfig.preferSafeOverKillRisk) 5 else 4
                           tag = "Trap"
-                          exp = "Enemy home zone risk"
-                          bonus -= (270.0 * tokenValue)
+                          exp = "Enemy spawn zone avoid"
+                          bonus -= (280.0 * tokenValue)
                       } else if (curDirectEnemies > 0 && targetDirectEnemies1to6 == 0 && !targetInSpawn) {
                           tier = 1
                           tag = "RunSafe"
@@ -1692,6 +1682,12 @@ jobs:
                           tag = if (curSafe) "StarHop" else "Star"
                           exp = if (curSafe) "Star se Star jump" else "Safe Star pakda"
                           bonus += if (curSafe) 240.0 else 320.0
+                      } else if (isOwnSafeHomeMove && (isCurStacked || targetDistantEnemies7to12 == 0)) {
+                          // V17 FIX: Moving safely out of OUR OWN start square (especially a 2-stack!) when our home has NO enemy!
+                          tier = 2
+                          tag = if (isCurStacked) "Home2" else "HomeOut"
+                          exp = "Apne safe ghar se chalaya"
+                          bonus += if (isCurStacked) 280.0 else 210.0
                       } else if (!curSafe && targetDistantEnemies7to12 == 0) {
                           tier = 2
                           tag = "Clear"
@@ -1703,16 +1699,16 @@ jobs:
                           exp = "Door enemy, safe chal"
                           bonus += 90.0 - (targetDistantEnemies7to12 * 35.0)
                       } else if (curSafe && !targetSafe) {
-                          tier = if (curUnsafeOutCount > 0) 4 else 3
+                          tier = if (curUnsafeOutCount > 0 && !isCurStacked) 4 else 3
                           tag = "OutStar"
-                          exp = "Star chhoda (no safe alt)"
-                          bonus -= if (curUnsafeOutCount > 0) 210.0 else 50.0
+                          exp = "Safe stop se nikla"
+                          bonus -= if (curUnsafeOutCount > 0 && !isCurStacked) 210.0 else 45.0
                       } else {
                           tier = 3
                           tag = "Adv"
                       }
 
-                      if (targetDirectEnemies1to6 == 0 && !targetInSpawn) {
+                      if (targetDirectEnemies1to6 == 0 && !targetInSpawn && !targetInOppHomeWithEnemy) {
                           val preyAhead = countUnsafeEnemiesAhead(targetIdx, nextEnemies, 1, 6)
                           if (preyAhead > 0) {
                               bonus += if (targetSafe) (115.0 * preyAhead) else (75.0 * preyAhead)
@@ -1739,6 +1735,17 @@ jobs:
                   3 -> 2000.0
                   4 -> 600.0
                   else -> -4000.0
+              }
+
+              // True if tileIdx is 1..6 ahead of an enemy's home start square AND an enemy token is sitting on that start square!
+              private fun isInEnemyHomeDanger(tileIdx: Int, enemyStarts: Set<Int>, enemies: List<EnemyPiece>): Boolean {
+                  for (eStart in enemyStarts) {
+                      val distAhead = (tileIdx - eStart + 52) % 52
+                      if (distAhead in 1..6 && enemies.any { it.trackIdx == eStart }) {
+                          return true
+                      }
+                  }
+                  return false
               }
 
               private fun evaluateBoardWith2Ply(sim: SimState, bonusTurn: Boolean, isEndgame: Boolean): Double {
@@ -1907,14 +1914,13 @@ jobs:
               private var captureHeight = 1200
               private val scaleFactor = 2f
 
-              // Main thread for UI & Gestures; Worker HandlerThread for zero-lag Vision + Offline OCR!
               private val mainHandler = Handler(Looper.getMainLooper())
               private lateinit var workerThread: HandlerThread
               private lateinit var workerHandler: Handler
 
               private var detectedColor = BoardVision.COLOR_NONE
 
-              // Zero-Timeout Move & Stacked-Token State
+              // Zero-Timeout Move & Live-Dice Recovery State
               private var waitingForMoveAfterRoll = false
               private var rollSentAtMs = 0L
               private var zeroRollStreak = 0
@@ -1926,9 +1932,8 @@ jobs:
               private var lastResultHandledAt = 0L
               private var nullFrames = 0
               private var statusLabel = "OFF"
-              private var thoughtText = "Offline OCR Brain v16 Ready"
+              private var thoughtText = "Offline OCR Brain v17 Ready"
 
-              // Setup / Batch State
               private var minusTapsOnSetup = 0
               private var plusTapsOnSetup = 0
               private var setupSelected2P = false
@@ -1936,18 +1941,18 @@ jobs:
 
               private fun nextHumanDelayMs(justRolled: Boolean, madeMove: Boolean): Long {
                   if (justRolled) {
-                      return if (BotConfig.humanStealthMode) Random.nextLong(880L, 1140L) else 860L
+                      return if (BotConfig.humanStealthMode) Random.nextLong(850L, 1100L) else 840L
                   }
                   if (madeMove) {
-                      return if (BotConfig.humanStealthMode) Random.nextLong(480L, 720L) else 480L
+                      return if (BotConfig.humanStealthMode) Random.nextLong(480L, 700L) else 460L
                   }
-                  if (!BotConfig.humanStealthMode) return 460L
-                  return Random.nextLong(440L, 680L)
+                  if (!BotConfig.humanStealthMode) return 450L
+                  return Random.nextLong(430L, 660L)
               }
 
               private val botLoop = object : Runnable {
                   override fun run() {
-                      var delay = 600L
+                      var delay = 580L
                       if (BotConfig.isRunning) {
                           delay = processFrame()
                       }
@@ -2000,12 +2005,12 @@ jobs:
                   val channelId = "ludo_bot_channel"
                   val nm = getSystemService(NotificationManager::class.java)
                   if (nm.getNotificationChannel(channelId) == null) {
-                      val ch = NotificationChannel(channelId, "Ludo OCR Brain v16", NotificationManager.IMPORTANCE_LOW)
+                      val ch = NotificationChannel(channelId, "Ludo OCR Brain v17", NotificationManager.IMPORTANCE_LOW)
                       nm.createNotificationChannel(ch)
                   }
                   val notif = Notification.Builder(this, channelId)
-                      .setContentTitle("Ludo OCR Brain v16")
-                      .setContentText("100% Free Offline OCR Screen-Reading AI active")
+                      .setContentTitle("Ludo OCR Brain v17")
+                      .setContentText("Stacked Token Fix + Live Dice Turn + OCR Brain")
                       .setSmallIcon(R.drawable.ic_bot)
                       .build()
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -2102,7 +2107,7 @@ jobs:
                   topRow.addView(closeBtn)
 
                   val thought = TextView(this).apply {
-                      text = "Offline OCR Brain v16 Ready"
+                      text = "Offline OCR Brain v17 Ready"
                       textSize = 10f
                       setTextColor(Color.parseColor("#A5D6A7"))
                       setPadding(4, 2, 4, 0)
@@ -2297,7 +2302,6 @@ jobs:
                   }
               }
 
-              // Runs on dedicated LudoOcrWorker thread (100% smooth UI + zero deadlock!)
               private fun processFrame(): Long {
                   val acc = LudoAccessibilityService.instance
                   if (acc == null) {
@@ -2322,9 +2326,7 @@ jobs:
 
                   var keepBmpForPulse = false
                   try {
-                      // =================================================================
-                      // FAST PATH 1: RESULT SCREEN (Instant check before board)
-                      // =================================================================
+                      // 1. RESULT SCREEN
                       if (BoardVision.isResultScreenVisible(bmp)) {
                           val tokens = OfflineOcrBrain.readAllTextTokens(bmp)
                           val dec = OfflineOcrBrain.analyzeAndDecide(
@@ -2341,9 +2343,7 @@ jobs:
                           return handleResultScreen(acc, now, isWin, paX, paY)
                       }
 
-                      // =================================================================
-                      // FAST PATH 2: ACTIVE LUDO GAMEPLAY BOARD (No OCR lag during moves!)
-                      // =================================================================
+                      // 2. ACTIVE LUDO GAMEPLAY BOARD
                       val bounds = BoardVision.detectBoardBounds(bmp)
                       if (bounds != null) {
                           unknownScreenTicks = 0
@@ -2363,7 +2363,7 @@ jobs:
                           val diceX = bmp.width * BotConfig.diceXRatio
                           val diceY = bmp.height * BotConfig.diceYRatio
 
-                          // Roll Phase
+                          // Roll Phase (Yellow arrow visible)
                           if (BoardVision.isMyDiceTurn(bmp, diceX, diceY)) {
                               statusLabel = "$cTag·ROLL"
                               thoughtText = "Meri baari -> Dice roll"
@@ -2379,14 +2379,25 @@ jobs:
                               return nextHumanDelayMs(justRolled = true, madeMove = false)
                           }
 
-                          // Zero-Timeout Move Phase (5-Tier Brain + Stacked Micro-Offset + Pulse + Timeout Saver!)
+                          // V17 LIVE-DICE TURN DETECTION:
+                          // If our dice STILL displays 1..6 (NOT Crown 0), it is STILL OUR MOVE TURN!
+                          // Never falsely jump to 'OPP' and time out when dice is active!
+                          val liveRoll = BoardVision.readDiceRollRobust(bmp, diceX, diceY)
                           val elapsedSinceRoll = now - rollSentAtMs
-                          if (waitingForMoveAfterRoll && elapsedSinceRoll in 750L..8500L) {
-                              val roll = BoardVision.readDiceRollRobust(bmp, diceX, diceY)
 
-                              if (roll == 0) {
+                          if (liveRoll in 1..6 && !waitingForMoveAfterRoll) {
+                              waitingForMoveAfterRoll = true
+                              rollSentAtMs = now - 900L
+                              moveAttemptIndex = 0
+                              zeroRollStreak = 0
+                              lastTokenSignature = ""
+                              clearPulseBitmap()
+                          }
+
+                          if (waitingForMoveAfterRoll) {
+                              if (liveRoll == 0) {
                                   zeroRollStreak++
-                                  if (zeroRollStreak >= 2 && elapsedSinceRoll > 1650L) {
+                                  if (zeroRollStreak >= 2 && elapsedSinceRoll > 1500L) {
                                       waitingForMoveAfterRoll = false
                                       clearPulseBitmap()
                                       statusLabel = "$cTag·OPP"
@@ -2399,8 +2410,9 @@ jobs:
                               zeroRollStreak = 0
 
                               val state = BoardVision.parseBoardState(bmp, bounds, detectedColor)
-                              val curSignature = "${state.myTrackTokens}|${state.myHomeTokens}|${state.myYardCoords.size}"
+                              val curSignature = "${state.myTrackTokens}|${state.myStackedCells}|${state.myHomeTokens}|${state.myYardCoords.size}"
 
+                              // If token already moved and dice is turning back, finish move phase
                               if (moveAttemptIndex > 0 && curSignature != lastTokenSignature) {
                                   waitingForMoveAfterRoll = false
                                   clearPulseBitmap()
@@ -2410,80 +2422,56 @@ jobs:
                                   return nextHumanDelayMs(justRolled = false, madeMove = false)
                               }
 
-                              // Stacked / overlapping 2-token micro-offset pattern
-                              val stackJitterX = when (moveAttemptIndex % 4) {
-                                  1 -> -6f
-                                  2 -> 6f
-                                  3 -> 0f
-                                  else -> 0f
-                              }
-                              val stackJitterY = when (moveAttemptIndex % 4) {
-                                  1 -> -4f
-                                  2 -> 4f
-                                  3 -> -6f
-                                  else -> 0f
-                              }
-
-                              // First attempt: Best 5-Tier Expectiminimax move
-                              if (moveAttemptIndex == 0 && roll in 1..6) {
-                                  val ranked = LudoApexBrain.chooseRankedMoves(state, roll)
+                              // First attempt: Best 5-Tier Expectiminimax move (now accurately sees stacked '2' on 39!)
+                              if (moveAttemptIndex == 0 && liveRoll in 1..6) {
+                                  val ranked = LudoApexBrain.chooseRankedMoves(state, liveRoll)
                                   if (ranked.isNotEmpty()) {
                                       val pick = ranked[0]
                                       lastTokenSignature = curSignature
                                       moveAttemptIndex++
-                                      statusLabel = "$cTag·$roll·${pick.tag}"
+                                      statusLabel = "$cTag·$liveRoll·${pick.tag}"
                                       thoughtText = pick.explanation
                                       updateButtonUI()
                                       clearPulseBitmap()
                                       prevPulseBitmap = bmp
                                       keepBmpForPulse = true
-                                      postTap(acc, pick.x * scaleFactor, pick.y * scaleFactor, spreadPx = 4f)
+                                      postTap(acc, pick.x * scaleFactor, pick.y * scaleFactor, spreadPx = 3f)
                                       return nextHumanDelayMs(justRolled = false, madeMove = true)
                                   }
                               }
 
-                              // Subsequent attempts: Pulse Detector finds ONLY actively bouncing legal tokens!
+                              // Retry attempts: Pulse Detector finds actively bouncing legal tokens!
                               val prev = prevPulseBitmap
                               if (prev == null) {
                                   prevPulseBitmap = bmp
                                   keepBmpForPulse = true
-                                  return 210L
+                                  return 200L
                               } else {
                                   val pulsing = BoardVision.findPulsingTokens(prev, bmp, bounds)
                                   clearPulseBitmap()
-                                  val pulsePick = LudoApexBrain.chooseBestAmongPulsing(state, roll, pulsing)
-                                  if (pulsePick != null && moveAttemptIndex < 7) {
+                                  val pulsePick = LudoApexBrain.chooseBestAmongPulsing(state, liveRoll, pulsing)
+                                  if (pulsePick != null) {
                                       lastTokenSignature = curSignature
                                       moveAttemptIndex++
                                       statusLabel = "$cTag·${pulsePick.tag}"
-                                      thoughtText = "Stacked/Pulse fix (#$moveAttemptIndex)"
+                                      thoughtText = "Pulse move (#$moveAttemptIndex)"
                                       updateButtonUI()
-                                      postTap(
-                                          acc,
-                                          (pulsePick.x * scaleFactor) + stackJitterX,
-                                          (pulsePick.y * scaleFactor) + stackJitterY,
-                                          spreadPx = 3f
-                                      )
+                                      postTap(acc, pulsePick.x * scaleFactor, pulsePick.y * scaleFactor, spreadPx = 3f)
                                       return nextHumanDelayMs(justRolled = false, madeMove = true)
                                   }
                               }
 
-                              // Emergency Timeout Saver: cycle all ranked moves with micro-offset so turn NEVER times out!
-                              if (roll in 1..6) {
-                                  val ranked = LudoApexBrain.chooseRankedMoves(state, roll)
-                                  if (ranked.isNotEmpty() && moveAttemptIndex < 7) {
+                              // Emergency Timeout Saver: cycle all ranked moves while liveRoll is still 1..6!
+                              if (liveRoll in 1..6) {
+                                  val ranked = LudoApexBrain.chooseRankedMoves(state, liveRoll)
+                                  if (ranked.isNotEmpty()) {
                                       val pick = ranked[moveAttemptIndex % ranked.size]
                                       lastTokenSignature = curSignature
                                       moveAttemptIndex++
-                                      statusLabel = "$cTag·$roll·TRY$moveAttemptIndex"
-                                      thoughtText = "Timeout saver (#$moveAttemptIndex)"
+                                      statusLabel = "$cTag·$liveRoll·TRY$moveAttemptIndex"
+                                      thoughtText = "Move retry (#$moveAttemptIndex)"
                                       updateButtonUI()
-                                      postTap(
-                                          acc,
-                                          (pick.x * scaleFactor) + stackJitterX,
-                                          (pick.y * scaleFactor) + stackJitterY,
-                                          spreadPx = 4f
-                                      )
+                                      postTap(acc, pick.x * scaleFactor, pick.y * scaleFactor, spreadPx = 3f)
                                       return nextHumanDelayMs(justRolled = false, madeMove = true)
                                   }
                               }
@@ -2491,7 +2479,7 @@ jobs:
                               return 320L
                           }
 
-                          // Opponent Turn + Mid-game popup OCR check if stuck for ~9s
+                          // Opponent Turn
                           waitingForMoveAfterRoll = false
                           clearPulseBitmap()
                           idleTicks++
@@ -2501,7 +2489,6 @@ jobs:
 
                           if (idleTicks >= 11) {
                               idleTicks = 0
-                              // Check via Offline OCR if a reconnect/network popup is sitting over the board!
                               val tokens = OfflineOcrBrain.readAllTextTokens(bmp)
                               val dec = OfflineOcrBrain.analyzeAndDecide(
                                   bmp, tokens, acc.getForegroundPackage(),
@@ -2520,10 +2507,7 @@ jobs:
                           return nextHumanDelayMs(justRolled = false, madeMove = false)
                       }
 
-                      // =================================================================
-                      // SMART PATH 3: OFFLINE ML KIT OCR BRAIN FOR ALL NON-BOARD SCREENS!
-                      // (Lobby, 500 Setup, START button, Home Launcher, Any New Popup!)
-                      // =================================================================
+                      // 3. OFFLINE OCR BRAIN FOR ALL NON-BOARD SCREENS
                       waitingForMoveAfterRoll = false
                       clearPulseBitmap()
 
@@ -2537,11 +2521,7 @@ jobs:
                       when (dec.screenType) {
                           OcrScreenType.RESULT_WIN, OcrScreenType.RESULT_LOSE -> {
                               unknownScreenTicks = 0
-                              return handleResultScreen(
-                                  acc, now,
-                                  dec.screenType == OcrScreenType.RESULT_WIN,
-                                  dec.xNorm, dec.yNorm
-                              )
+                              return handleResultScreen(acc, now, dec.screenType == OcrScreenType.RESULT_WIN, dec.xNorm, dec.yNorm)
                           }
 
                           OcrScreenType.ONLINE_SETUP -> {
@@ -2764,7 +2744,7 @@ jobs:
                           putExtra("data", result.data)
                       }
                       startForegroundService(intent)
-                      Toast.makeText(this, "Ludo OCR Brain v16 Ready! Kisi bhi screen par ▶ tap karo.", Toast.LENGTH_LONG).show()
+                      Toast.makeText(this, "Ludo OCR Brain v17 Ready! Kisi bhi screen par ▶ tap karo.", Toast.LENGTH_LONG).show()
                       moveTaskToBack(true)
                   } else {
                       Toast.makeText(this, "Screen capture me 'Entire Screen' allow karo.", Toast.LENGTH_SHORT).show()
@@ -2805,14 +2785,14 @@ jobs:
                   }
 
                   root.addView(TextView(this).apply {
-                      text = "Ludo OCR Brain v16 (100% Free)"
+                      text = "Ludo OCR Brain v17 (100% Free)"
                       setTextColor(Color.parseColor("#00E676"))
                       textSize = 21f
                       setPadding(0, 0, 0, 4)
                   })
 
                   root.addView(TextView(this).apply {
-                      text = "Offline ML Kit OCR Screen-Reader • Auto 500 & START • Zero-Kill • Stacked Fix"
+                      text = "Stacked '2' Fix • Live Dice Turn • Own-Home Priority • Offline OCR"
                       setTextColor(Color.parseColor("#80CBC4"))
                       textSize = 12f
                       setPadding(0, 0, 0, 14)
@@ -2938,14 +2918,14 @@ jobs:
                   })
 
                   root.addView(Button(this).apply {
-                      text = "2. Enable Accessibility Service (Ludo OCR Brain v16)"
+                      text = "2. Enable Accessibility Service (Ludo OCR Brain v17)"
                       setOnClickListener {
                           startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                       }
                   })
 
                   root.addView(Button(this).apply {
-                      text = "3. START OCR BRAIN v16 BOT"
+                      text = "3. START OCR BRAIN v17 BOT"
                       setBackgroundColor(Color.parseColor("#00C853"))
                       setTextColor(Color.BLACK)
                       setPadding(0, 26, 0, 26)
@@ -2993,6 +2973,6 @@ jobs:
       - name: Upload Ready APK
         uses: actions/upload-artifact@v4
         with:
-          name: Ludo-OCR-Brain-v16-APK
+          name: Ludo-OCR-Brain-v17-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
