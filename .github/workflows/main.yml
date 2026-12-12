@@ -1996,7 +1996,8 @@ jobs:
               // Gameplay State
               private var waitingForMoveAfterRoll = false
               private var rollSentAtMs = 0L
-              private var zeroRollStreak = 0              private var moveAttemptIndex = 0
+              private var zeroRollStreak = 0
+              private var moveAttemptIndex = 0
               private var lastTokenSignature = ""
               private var prevPulseBitmap: Bitmap? = null
               private var idleTicks = 0
