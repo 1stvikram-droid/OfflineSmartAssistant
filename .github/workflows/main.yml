@@ -1,4 +1,4 @@
-name: Build Offline Ludo Bot APK v21 (Advanced Pro Mind + 3-Home Exit Lock + Bulletproof OCR)
+name: Build Offline Ludo Bot APK v23 (Shared-Stop Memory + Strict No-Scatter + Zero-Kill 4-Ply GM)
 
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "LudoProMindV21"
+          rootProject.name = "LudoGrandmasterV23"
           include ':app'
           EOF
 
@@ -77,8 +77,8 @@ jobs:
                   applicationId "com.offline.ludobot"
                   minSdk 26
                   targetSdk 34
-                  versionCode 21
-                  versionName "21.0-PRO-MIND"
+                  versionCode 23
+                  versionName "23.0-GM-NO-SCATTER"
               }
 
               buildTypes {
@@ -140,7 +140,7 @@ jobs:
                   android:allowBackup="true"
                   android:largeHeap="true"
                   android:icon="@drawable/ic_bot"
-                  android:label="Ludo Pro Mind v21"
+                  android:label="Ludo Grandmaster v23"
                   android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar">
 
                   <activity
@@ -178,7 +178,7 @@ jobs:
           import android.content.Context
 
           object BotConfig {
-              private const val PREFS = "ludo_pro_v21_prefs"
+              private const val PREFS = "ludo_gm_v23_prefs"
 
               @Volatile var isRunning: Boolean = false
               @Volatile var winsCount: Int = 0
@@ -546,15 +546,14 @@ jobs:
 
               @Synchronized
               private fun ensureReady(): Pair<TextRecognizer, ExecutorService> {
-                  var rec = recognizer
-                  if (rec == null) {
-                      rec = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                      recognizer = rec
+                  val rec: TextRecognizer = recognizer ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).also {
+                      recognizer = it
                   }
-                  var exec = callbackExecutor
-                  if (exec == null || exec.isShutdown || exec.isTerminated) {
-                      exec = Executors.newSingleThreadExecutor()
-                      callbackExecutor = exec
+                  val currentExec = callbackExecutor
+                  val exec: ExecutorService = if (currentExec == null || currentExec.isShutdown || currentExec.isTerminated) {
+                      Executors.newSingleThreadExecutor().also { callbackExecutor = it }
+                  } else {
+                      currentExec
                   }
                   return rec to exec
               }
@@ -700,6 +699,56 @@ jobs:
                       )
                   }
 
+                  // 1.5. FOREGROUND MODAL POPUP INTERCEPTOR (Runs BEFORE Lobby so LEVEL UP! OK is tapped immediately!)
+                  val isDimmedModal = BoardVision.isScreenDimmedModal(bmp)
+                  val hasModalBanner = findExactOrContains(
+                      "level up", "congratulations", "rank up", "daily bonus", "daily reward",
+                      "new reward", "unlock", "reward",
+                      minY = 0.24f, maxY = 0.55f
+                  ) != null
+                  if (isDimmedModal || hasModalBanner) {
+                      val modalButtons = listOf(
+                          "ok", "claim", "collect", "got it", "continue", "close",
+                          "skip", "later", "no thanks", "not now", "cancel", "confirm", "x"
+                      )
+                      for (word in modalButtons) {
+                          val hit = tokens.firstOrNull { tok ->
+                              val t = tok.lowerText.trim()
+                              val safeRegion = if (word == "x") {
+                                  tok.centerXNorm > 0.72f && tok.centerYNorm in 0.06f..0.38f
+                              } else {
+                                  tok.centerYNorm in 0.45f..0.85f && tok.centerXNorm in 0.18f..0.82f
+                              }
+                              val notPurchase = !isMoneyOrStoreText(t) && !t.contains("claimed") && !t.contains("collected")
+                              safeRegion && notPurchase && (t == word || (word.length >= 4 && t.contains(word)))
+                          }
+                          if (hit != null) {
+                              return OcrDecision(
+                                  OcrScreenType.POPUP_OR_OTHER, "TAP",
+                                  hit.centerXNorm, hit.centerYNorm,
+                                  "MOD·${word.uppercase().take(4)}", "Modal Popup '${hit.rawText}' tap!"
+                              )
+                          }
+                      }
+                      // Visual backup if stylized OK button text wasn't read by OCR
+                      val yellowOk = BoardVision.detectModalCenterYellowButton(bmp)
+                      if (yellowOk != null) {
+                          return OcrDecision(
+                              OcrScreenType.POPUP_OR_OTHER, "TAP",
+                              yellowOk.first, yellowOk.second,
+                              "MOD·OK", "Level-Up/Modal OK tap!"
+                          )
+                      }
+                      val modalX = BoardVision.detectDimmedModalCloseX(bmp)
+                      if (modalX != null) {
+                          return OcrDecision(
+                              OcrScreenType.POPUP_OR_OTHER, "TAP",
+                              modalX.first, modalX.second,
+                              "MOD·X", "Modal X close tap!"
+                          )
+                      }
+                  }
+
                   // 2. ONLINE SETUP SCREEN (100% Bulletproof OCR + Visual + Grey-Minus Check!)
                   val startTok = findExactOrContains("start", minY = 0.72f, maxY = 0.92f)
                   val gameEntryTok = findExactOrContains("game entry", "entry", "magic mode", minY = 0.34f, maxY = 0.70f)
@@ -764,7 +813,8 @@ jobs:
                       tokens.any { it.lowerText.contains(sig) }
                   }
                   val visualLobby = BoardVision.isLobbyScreenVisible(bmp)
-                  if (visualLobby || playOnlineTok != null || matchedLobbySignals >= 2) {
+                  // Guard: NEVER match Main Lobby when a dimmed modal popup (like LEVEL UP!) is on top!
+                  if (!isDimmedModal && (visualLobby || playOnlineTok != null || matchedLobbySignals >= 2)) {
                       val px = if (playOnlineTok != null && playOnlineTok.centerXNorm in 0.12f..0.56f) {
                           playOnlineTok.centerXNorm
                       } else {
@@ -947,8 +997,7 @@ jobs:
                   val hsv = FloatArray(3)
                   Color.colorToHSV(pixel, hsv)
                   val h = hsv[0]
-                  val s = hsv[1]
-                  val v = hsv[2]
+                  val s = hsv[1]                  val v = hsv[2]
                   if (s < 0.27f || v < 0.23f) return COLOR_NONE
                   return when {
                       h <= 20f || h >= 336f -> COLOR_RED
@@ -1271,9 +1320,10 @@ jobs:
                               if (hasRealForeign) {
                                   if (bestForeignC == playerColor) {
                                       myTrackTokens.add(idx)
-                                      val sharedEnemyPresent = st.whiteRatio >= 0.05f ||
-                                          st.darkRatio >= 0.14f ||
-                                          (st.brightRatio >= 0.08f && st.colorRatios[bgColor] >= 0.25f)
+                                      val sharedEnemyPresent = st.diff > 152.0 ||
+                                          st.whiteRatio >= 0.04f ||
+                                          st.darkRatio >= 0.11f ||
+                                          (st.brightRatio >= 0.05f && st.colorRatios[bgColor] >= 0.20f)
                                       if (sharedEnemyPresent) {
                                           enemyTokens.add(EnemyPiece(idx, bgColor, 0))
                                       }
@@ -1296,7 +1346,31 @@ jobs:
 
                           val bestC = dominantColor(st.colorRatios, 0.08f)
                           if (bestC != COLOR_NONE) {
-                              if (bestC == playerColor) {
+                              if (isStar) {
+                                  // V23 SHARED SAFE STAR DUAL DETECTION:
+                                  // Independently detect BOTH our token AND any enemy token sharing the same Safe Star!
+                                  if (st.colorRatios[playerColor] >= 0.08f) {
+                                      myTrackTokens.add(idx)
+                                      if (bestC == playerColor && st.whiteRatio >= 0.06f && st.diff > 170.0) {
+                                          myStackedCells.add(idx)
+                                      }
+                                  }
+                                  var foundEnemyOnStar = false
+                                  for (ci in 0..3) {
+                                      if (ci != playerColor && st.colorRatios[ci] >= 0.07f) {
+                                          val isLimeOnGreen = (playerColor == COLOR_GREEN && ci == COLOR_YELLOW && st.colorRatios[ci] < 0.15f)
+                                          if (!isLimeOnGreen) {
+                                              val eStart = colorToStart[ci] ?: 13
+                                              enemyTokens.add(EnemyPiece(idx, ci, (idx - eStart + 52) % 52))
+                                              foundEnemyOnStar = true
+                                          }
+                                      }
+                                  }
+                                  // If only our color was seen but white/dark pin outline of a custom enemy is also present
+                                  if (!foundEnemyOnStar && bestC == playerColor && st.whiteRatio >= 0.12f && st.darkRatio >= 0.14f) {
+                                      enemyTokens.add(EnemyPiece(idx, COLOR_CUSTOM_ENEMY, (idx - 13 + 52) % 52))
+                                  }
+                              } else if (bestC == playerColor) {
                                   myTrackTokens.add(idx)
                                   if (st.whiteRatio >= 0.06f && st.diff > 170.0) {
                                       myStackedCells.add(idx)
@@ -1304,9 +1378,6 @@ jobs:
                               } else {
                                   val eStart = colorToStart[bestC] ?: 13
                                   enemyTokens.add(EnemyPiece(idx, bestC, (idx - eStart + 52) % 52))
-                                  if (isStar && st.colorRatios[playerColor] >= 0.12f) {
-                                      myTrackTokens.add(idx)
-                                  }
                               }
                           } else {
                               val hasCustom = if (isStar) {
@@ -1372,6 +1443,71 @@ jobs:
                       activeEnemySpawns = activeEnemySpawns,
                       enemyHomeStartIndices = enemyStarts
                   )
+              }
+
+              // V22 MODAL DIM DETECTOR: True when a foreground popup (like LEVEL UP!) dims the Lobby behind it!
+              // Normal Lobby: topBarLum ~ 81, botBarLum ~ 92. Dimmed LEVEL UP modal: topBarLum ~ 17, botBarLum ~ 18.
+              fun isScreenDimmedModal(bmp: Bitmap): Boolean {
+                  val w = bmp.width
+                  val h = bmp.height
+                  var topSum = 0.0
+                  var topCnt = 0
+                  for (y in (h * 0.06f).toInt()..(h * 0.09f).toInt() step 2) {
+                      for (x in (w * 0.20f).toInt()..(w * 0.42f).toInt() step 2) {
+                          topSum += pixelLum(bmp.getPixel(x.coerceIn(0, w - 1), y.coerceIn(0, h - 1)))
+                          topCnt++
+                      }
+                  }
+                  var botSum = 0.0
+                  var botCnt = 0
+                  for (y in (h * 0.92f).toInt()..(h * 0.96f).toInt() step 2) {
+                      for (x in (w * 0.10f).toInt()..(w * 0.90f).toInt() step 4) {
+                          botSum += pixelLum(bmp.getPixel(x.coerceIn(0, w - 1), y.coerceIn(0, h - 1)))
+                          botCnt++
+                      }
+                  }
+                  val topMean = if (topCnt > 0) topSum / topCnt else 100.0
+                  val botMean = if (botCnt > 0) botSum / botCnt else 100.0
+                  return topMean < 42.0 && botMean < 45.0
+              }
+
+              // V22 MODAL CENTER YELLOW BUTTON FINDER (e.g. LEVEL UP 'OK' at 0.50, 0.625)
+              // Safety guard: rejects TIPS Leave-Room dialog (which has a cyan CANCEL button on the left!)
+              fun detectModalCenterYellowButton(bmp: Bitmap): Pair<Float, Float>? {
+                  if (!isScreenDimmedModal(bmp)) return null
+                  val w = bmp.width
+                  val h = bmp.height
+                  val hsv = FloatArray(3)
+
+                  // Guard: if cyan CANCEL button exists on left (x 0.20..0.40, y 0.55..0.60), NEVER auto-tap!
+                  var cyanLeft = 0
+                  for (y in (h * 0.55f).toInt()..(h * 0.60f).toInt() step 3) {
+                      for (x in (w * 0.20f).toInt()..(w * 0.40f).toInt() step 3) {
+                          Color.colorToHSV(bmp.getPixel(x.coerceIn(0, w - 1), y.coerceIn(0, h - 1)), hsv)
+                          if (hsv[0] in 180f..218f && hsv[1] > 0.45f && hsv[2] > 0.65f) cyanLeft++
+                      }
+                  }
+                  if (cyanLeft >= 25) return null
+
+                  var sumX = 0.0
+                  var sumY = 0.0
+                  var cnt = 0
+                  for (y in (h * 0.54f).toInt()..(h * 0.78f).toInt() step 3) {
+                      for (x in (w * 0.34f).toInt()..(w * 0.66f).toInt() step 3) {
+                          Color.colorToHSV(bmp.getPixel(x.coerceIn(0, w - 1), y.coerceIn(0, h - 1)), hsv)
+                          if (hsv[0] in 28f..58f && hsv[1] > 0.55f && hsv[2] > 0.72f) {
+                              sumX += x
+                              sumY += y
+                              cnt++
+                          }
+                      }
+                  }
+                  if (cnt >= 100) {
+                      val cxNorm = (sumX / cnt / w.toDouble()).toFloat()
+                      val cyNorm = (sumY / cnt / h.toDouble()).toFloat()
+                      if (cxNorm in 0.42f..0.58f) return cxNorm to cyNorm
+                  }
+                  return null
               }
 
               // 17/17 Pixel-Verified Main Lobby Detector
@@ -1621,23 +1757,42 @@ jobs:
           )
 
           // =============================================================================
-          // ADVANCED PRO MIND LUDO ENGINE (v21)
-          // - Exact Multi-Enemy Kill Probability (distinct enemy dice rolls 1..6)
-          // - Smart Dice-6 Rescue Override (saves high-value endangered piece before opening!)
-          // - High-Value Kill vs Bad-Trade Evaluator (bonus-turn escape awareness)
-          // - Home-Stretch Anti-Deadlock (avoids duplicate finish distances!)
-          // - Stalking/Hunting Bonus scaled by Opponent Leader Progress
-          // - Endgame Sprint Optimization when 2+ tokens are Home/Finished
+          // ULTRA-ADVANCED 4-PLY GRANDMASTER CLASSICAL LUDO ENGINE (v22)
+          // 1. TRUE 3-PLY EXPECTIMINIMAX + 4TH-PLY HORIZON EVALUATION (~15ms/turn):
+          //    - Normal Roll (1..5): My Move (Ply 1) -> Enemy Optimal Response on 1..6 (Ply 2)
+          //                          -> My Best Counter-Move on 1..6 (Ply 3) -> 4th-Ply Horizon!
+          //    - Bonus Roll (6 / Capture / Finish): My Move (Ply 1) -> My Immediate Bonus Roll 1..6 (Ply 2)
+          //                          -> Enemy Optimal Response on 1..6 (Ply 3) -> 4th-Ply Horizon!
+          // 2. OPPONENT-HOME 6-BREAKOUT GRANDMASTER RULE:
+          //    - On roll 6, if our token sits on Opponent's Start Square (e.g. 13) or inside
+          //      Opponent's spawn zone, moving 6 + immediate bonus roll (1..6) jumps to dist 7..12
+          //      (or Safe Star 21 on roll 2), forcing opponent to need >= 2 lucky rolls to ever kill!
+          // 3. STRICT ZERO-KILL DISCIPLINE:
+          //    - NEVER gives opponent a 1-roll kill chance while ANY safe legal move exists!
+          //    - If forced into risk, sacrifices least-progressed piece with fewest enemy kill-rolls.
           // =============================================================================
           object LudoApexBrain {
 
-              private data class SimState(
-                  val myTrack: List<Int>,
-                  val myHome: List<Int>,
-                  val finishedCount: Int,
-                  val yardCount: Int,
-                  val enemies: List<EnemyPiece>,
-                  val activeEnemySpawns: Set<Int>
+              private data class FastState(
+                  val myTrack: IntArray,         // Track indices (0..51), duplicates preserved for stacked tokens!
+                  val myHome: IntArray,          // Home stretch indices (0..4)
+                  val finished: Int,
+                  val yard: Int,
+                  val enemies: IntArray,         // Enemy track indices (0..51)
+                  val enemyStarts: IntArray,     // Corresponding enemy home start index (for progress calc)
+                  val activeSpawns: IntArray     // Enemy starts with locked yard pieces
+              )
+
+              private data class CandidateEval(
+                  val x: Float,
+                  val y: Float,
+                  val nextState: FastState,
+                  val bonusTurn: Boolean,
+                  val tier: Int,
+                  val immediateRisk: Boolean,
+                  val tacticalBonus: Double,
+                  val tag: String,
+                  val explanation: String
               )
 
               fun chooseBestAmongPulsing(
@@ -1671,352 +1826,732 @@ jobs:
                   return MoveDecision(top.x, top.y, 3, 2000.0, "P·Move", "Pulsing token chalaya")
               }
 
+              private fun buildFastState(state: BoardState): FastState {
+                  // Preserve multiplicity for stacked tokens so moving 1 leaves the 2nd token intact!
+                  val myList = ArrayList<Int>(4)
+                  for (idx in state.myTrackTokens) {
+                      myList.add(idx)
+                      if (state.myStackedCells.contains(idx) && myList.size < 4) {
+                          myList.add(idx)
+                      }
+                  }
+                  val myHomeArr = state.myHomeTokens.toIntArray()
+                  val yardCnt = state.myYardCoords.size
+                  val finCnt = (4 - myList.size - myHomeArr.size - yardCnt).coerceAtLeast(0)
+
+                  val eTracks = IntArray(state.enemyTokens.size)
+                  val eStarts = IntArray(state.enemyTokens.size)
+                  for (i in state.enemyTokens.indices) {
+                      val e = state.enemyTokens[i]
+                      eTracks[i] = e.trackIdx
+                      eStarts[i] = (e.trackIdx - e.estimatedProgress + 52) % 52
+                  }
+                  return FastState(
+                      myTrack = myList.toIntArray(),
+                      myHome = myHomeArr,
+                      finished = finCnt,
+                      yard = yardCnt,
+                      enemies = eTracks,
+                      enemyStarts = eStarts,
+                      activeSpawns = state.activeEnemySpawns.toIntArray()
+                  )
+              }
+
               fun chooseRankedMoves(state: BoardState, roll: Int): List<MoveDecision> {
-                  val decisions = mutableListOf<MoveDecision>()
                   val b = state.bounds
+                  val base = buildFastState(state)
+                  val isEndgame = (base.myHome.size + base.finished) >= 2
+                  val curUnsafeOutCount = base.myTrack.count { !BoardVision.safeIndices.contains(it) }
 
-                  val curUnsafeOutCount = state.myTrackTokens.count { !BoardVision.safeIndices.contains(it) }
-                  val effectiveOut = state.myTrackTokens.size + state.myStackedCells.size
-                  val finishedNow = (4 - effectiveOut - state.myHomeTokens.size - state.myYardCoords.size).coerceAtLeast(0)
-                  val isEndgame = (state.myHomeTokens.size + finishedNow) >= 2
-
-                  // Check if any high-value token (>= 24 steps) is currently under immediate 1..6 threat
-                  val hasHighValueInDanger = state.myTrackTokens.any { idx ->
+                  // V23 NO-SCATTER CHECK: Does ANY already-unsafe token have a 100% safe move right now?
+                  // If YES, NEVER break a parked Safe Stop token onto an unsafe square!
+                  val unsafeTokenHasSafeMove = base.myTrack.distinct().any { idx ->
+                      if (BoardVision.safeIndices.contains(idx)) return@any false
                       val prog = (idx - BoardVision.PLAYER_START_INDEX + 52) % 52
-                      prog >= 24 && !BoardVision.safeIndices.contains(idx) &&
-                          countDistinctEnemyKillRolls(idx, state.enemyTokens) > 0
+                      if (prog + roll > 56) return@any false
+                      if (prog + roll > 50) return@any true
+                      val dest = (idx + roll) % 52
+                      if (BoardVision.safeIndices.contains(dest)) return@any true
+                      val remE = if (base.enemies.any { it == dest }) {
+                          base.enemies.filter { it != dest }.toIntArray()
+                      } else {
+                          base.enemies
+                      }
+                      countDistinctEnemyKillRolls(dest, remE) == 0 &&
+                          !isInEnemySpawnZone(dest, base.activeSpawns) &&
+                          !isInEnemyHomeDanger(dest, state.enemyHomeStartIndices, remE) &&
+                          !didOvertakeEnemyIntoDanger(idx, roll, false, remE)
                   }
 
-                  val baseSim = SimState(
-                      myTrack = state.myTrackTokens,
-                      myHome = state.myHomeTokens,
-                      finishedCount = finishedNow,
-                      yardCount = state.myYardCoords.size,
-                      enemies = state.enemyTokens,
-                      activeEnemySpawns = state.activeEnemySpawns
-                  )
+                  // Check if any high-value token (>= 22 steps) is under immediate 1..6 threat
+                  val hasHighValueInDanger = base.myTrack.any { idx ->
+                      val prog = (idx - BoardVision.PLAYER_START_INDEX + 52) % 52
+                      prog >= 22 && !BoardVision.safeIndices.contains(idx) &&
+                          countDistinctEnemyKillRolls(idx, base.enemies) > 0
+                  }
 
-                  // 1. OPEN NEW TOKEN FROM YARD ON 6 (Smart Pro Override if advanced piece needs rescue!)
-                  if (state.myYardCoords.isNotEmpty() && (roll == 6 || state.myTrackTokens.isEmpty())) {
+                  // Check if any of our tokens is trapped on Opponent's Home Start (e.g. 13) where enemy sits/spawns!
+                  val hasTokenOnActiveOppHome = base.myTrack.any { idx ->
+                      state.enemyHomeStartIndices.contains(idx) &&
+                          (state.activeEnemySpawns.contains(idx) || base.enemies.any { it == idx })
+                  }
+
+                  val candidates = mutableListOf<CandidateEval>()
+                  val seenTrackIdx = HashSet<Int>()
+
+                  // 1. OPEN NEW TOKEN FROM YARD ON 6
+                  if (state.myYardCoords.isNotEmpty() && (roll == 6 || base.myTrack.isEmpty())) {
                       val (yx, yy) = state.myYardCoords[0]
-                      val nextSim = baseSim.copy(
-                          myTrack = state.myTrackTokens + BoardVision.PLAYER_START_INDEX,
-                          yardCount = (baseSim.yardCount - 1).coerceAtLeast(0)
-                      )
-                      var ev = evaluateBoardWith2Ply(nextSim, bonusTurn = true, isEndgame = isEndgame)
+                      val next = applyMyYardOpen(base)
                       val openTier = when {
-                          state.myTrackTokens.isEmpty() -> 1
-                          hasHighValueInDanger -> 2 // Let endangered advanced token rescue/enter home first!
+                          base.myTrack.isEmpty() -> 1
+                          hasHighValueInDanger -> 2
+                          hasTokenOnActiveOppHome -> 2 // Let Opp-Home 6-breakout compete cleanly!
                           BotConfig.openAllFourFirst -> 1
                           else -> 2
                       }
-                      ev += if (state.myTrackTokens.isEmpty()) 980.0 else (560.0 + state.myYardCoords.size * 30.0)
-                      decisions.add(MoveDecision(yx, yy, openTier, tierBase(openTier) + ev, "Open6", "6 par naya token khola"))
+                      val bonus = if (base.myTrack.isEmpty()) 1100.0 else (540.0 + base.yard * 35.0)
+                      candidates.add(
+                          CandidateEval(
+                              x = yx, y = yy, nextState = next, bonusTurn = true,
+                              tier = openTier, immediateRisk = false,
+                              tacticalBonus = bonus, tag = "Open6", explanation = "6 par naya token khola"
+                          )
+                      )
                   }
 
-                  // 2. HOME STRETCH MOVES (Anti-Deadlock + Exact Finish Bonus Turn!)
-                  for (i in state.myHomeTokens.indices) {
-                      val hIdx = state.myHomeTokens[i]
+                  // 2. HOME STRETCH MOVES (100% Safe + Anti-Deadlock + Exact Finish Bonus Turn!)
+                  val seenHomeIdx = HashSet<Int>()
+                  for (i in base.myHome.indices) {
+                      val hIdx = base.myHome[i]
+                      if (!seenHomeIdx.add(hIdx)) continue
                       val stepsNeeded = 5 - hIdx
                       if (roll > stepsNeeded) continue
 
-                      val nextHome = state.myHomeTokens.toMutableList()
-                      nextHome.removeAt(i)
                       val isFinish = (roll == stepsNeeded)
-                      val nextFin = if (isFinish) baseSim.finishedCount + 1 else baseSim.finishedCount
-                      val destH = hIdx + roll
-                      if (!isFinish) nextHome.add(destH)
-
-                      val nextSim = baseSim.copy(myHome = nextHome, finishedCount = nextFin)
-                      var ev = evaluateBoardWith2Ply(nextSim, bonusTurn = isFinish, isEndgame = isEndgame)
+                      val next = applyMyHomeMove(base, i, roll)
                       val tier = if (isFinish) 1 else 2
-
-                      // Anti-deadlock: slight penalty if landing on same home tile as another home piece
-                      val duplicateSlotPenalty = if (!isFinish && nextHome.count { it == destH } > 1) -65.0 else 0.0
-                      ev += if (isFinish) 960.0 else (165.0 + hIdx * 18.0 + duplicateSlotPenalty)
-
+                      val destH = hIdx + roll
+                      val dupPen = if (!isFinish && next.myHome.count { it == destH } > 1) -70.0 else 0.0
+                      val bonus = if (isFinish) 1150.0 else (180.0 + hIdx * 20.0 + dupPen)
                       val (hx, hy) = BoardVision.homeCellCenter(b, hIdx)
-                      val exp = if (isFinish) "Exact Home Finish! (+Turn)" else "Safe home line aage"
-                      decisions.add(MoveDecision(hx, hy, tier, tierBase(tier) + ev, if (isFinish) "Finish" else "Home", exp))
+                      candidates.add(
+                          CandidateEval(
+                              x = hx, y = hy, nextState = next, bonusTurn = isFinish,
+                              tier = tier, immediateRisk = false,
+                              tacticalBonus = bonus,
+                              tag = if (isFinish) "Finish" else "Home",
+                              explanation = if (isFinish) "Exact Home Finish! (+Turn)" else "100% Safe Home line"
+                          )
+                      )
                   }
 
                   // 3. MAIN TRACK MOVES
-                  for (i in state.myTrackTokens.indices) {
-                      val curIdx = state.myTrackTokens[i]
-                      val isCurStacked = state.myStackedCells.contains(curIdx)
+                  for (i in base.myTrack.indices) {
+                      val curIdx = base.myTrack[i]
+                      if (!seenTrackIdx.add(curIdx)) continue
+                      val isCurStacked = base.myTrack.count { it == curIdx } >= 2
                       val stepsMoved = (curIdx - BoardVision.PLAYER_START_INDEX + 52) % 52
-                      val tokenValue = 1.0 + (stepsMoved / 50.0) * 2.15
+                      val tokenValue = 1.0 + (stepsMoved / 50.0) * 2.25
 
                       val curSafe = BoardVision.safeIndices.contains(curIdx)
-                      val curKillRolls = if (curSafe) 0 else countDistinctEnemyKillRolls(curIdx, state.enemyTokens)
-                      val curInSpawn = !curSafe && isInEnemySpawnZone(curIdx, state.activeEnemySpawns)
-
-                      val nextTrack = state.myTrackTokens.toMutableList()
-                      if (!isCurStacked) nextTrack.removeAt(i)
+                      val curKillRolls = if (curSafe) 0 else countDistinctEnemyKillRolls(curIdx, base.enemies)
+                      val curInSpawn = !curSafe && isInEnemySpawnZone(curIdx, base.activeSpawns)
+                      val isOnActiveOppHome = state.enemyHomeStartIndices.contains(curIdx) &&
+                          (state.activeEnemySpawns.contains(curIdx) || base.enemies.any { it == curIdx })
 
                       // 3A. ENTERING COLORED HOME STRETCH / DIRECT FINISH
                       if (stepsMoved + roll > 50) {
                           val homeStep = (stepsMoved + roll) - 51
                           if (homeStep > 5) continue
-
                           val isDirectFinish = (homeStep == 5)
                           val bonusTurn = isDirectFinish || (roll == 6)
-                          val nextHome = if (isDirectFinish) state.myHomeTokens else (state.myHomeTokens + homeStep)
-                          val nextFin = if (isDirectFinish) baseSim.finishedCount + 1 else baseSim.finishedCount
-                          val nextSim = baseSim.copy(myTrack = nextTrack, myHome = nextHome, finishedCount = nextFin)
-
-                          var ev = evaluateBoardWith2Ply(nextSim, bonusTurn = bonusTurn, isEndgame = isEndgame)
-                          ev += if (isDirectFinish) 1020.0 else (560.0 + curKillRolls * 230.0)
+                          val next = applyMyTrackMove(base, i, roll)
+                          val bonus = if (isDirectFinish) 1220.0 else (640.0 + curKillRolls * 240.0)
                           val (tx, ty) = BoardVision.trackCellCenter(b, curIdx)
-                          val exp = if (isDirectFinish) "Seedha Home Finish!" else "100% Safe Home Lane!"
-                          decisions.add(MoveDecision(tx, ty, 1, tierBase(1) + ev, if (isDirectFinish) "Finish" else "InHome", exp))
+                          candidates.add(
+                              CandidateEval(
+                                  x = tx, y = ty, nextState = next, bonusTurn = bonusTurn,
+                                  tier = 1, immediateRisk = false,
+                                  tacticalBonus = bonus,
+                                  tag = if (isDirectFinish) "Finish" else "InHome",
+                                  explanation = if (isDirectFinish) "Seedha Home Finish!" else "100% Safe Home Lane!"
+                              )
+                          )
                           continue
                       }
 
-                      // 3B. NORMAL TRACK ADVANCE / CAPTURE
+                      // 3B. NORMAL TRACK ADVANCE / CAPTURE / 6-BREAKOUT
                       val targetIdx = (curIdx + roll) % 52
                       val targetSafe = BoardVision.safeIndices.contains(targetIdx)
-                      val targetEnemies = state.enemyTokens.filter { it.trackIdx == targetIdx }
-                      val canCapture = targetEnemies.isNotEmpty() && !targetSafe
-
-                      val nextEnemies = if (canCapture) {
-                          state.enemyTokens.filter { it.trackIdx != targetIdx }
-                      } else {
-                          state.enemyTokens
-                      }
-
-                      nextTrack.add(targetIdx)
+                      val canCapture = !targetSafe && base.enemies.any { it == targetIdx }
                       val bonusTurn = canCapture || (roll == 6)
-                      val nextSim = baseSim.copy(myTrack = nextTrack, enemies = nextEnemies)
+                      val next = applyMyTrackMove(base, i, roll)
 
-                      val targetKillRolls1to6 = if (targetSafe) 0 else countDistinctEnemyKillRolls(targetIdx, nextEnemies)
-                      val targetDistantEnemies7to12 = if (targetSafe) 0 else countEnemiesBehind(targetIdx, nextEnemies, 7, 12)
-                      val targetInSpawn = !targetSafe && isInEnemySpawnZone(targetIdx, state.activeEnemySpawns)
-                      val targetInOppHomeWithEnemy = !targetSafe && isInEnemyHomeDanger(targetIdx, state.enemyHomeStartIndices, nextEnemies)
-                      val leavingOppStartIntoDanger = !targetSafe && state.enemyHomeStartIndices.contains(curIdx) &&
-                          (state.activeEnemySpawns.contains(curIdx) || state.enemyTokens.any { it.trackIdx == curIdx })
-                      val overtookEnemy = didOvertakeEnemyIntoDanger(curIdx, roll, targetSafe, nextEnemies)
-                      val isOwnSafeHomeMove = (curIdx == BoardVision.PLAYER_START_INDEX) &&
-                          (targetKillRolls1to6 == 0) && !targetInSpawn && !targetInOppHomeWithEnemy
+                      val targetKillRolls1to6 = if (targetSafe) 0 else countDistinctEnemyKillRolls(targetIdx, next.enemies)
+                      val targetDistant7to12 = if (targetSafe) 0 else countEnemiesBehind(targetIdx, next.enemies, 7, 12)
+                      val targetInSpawn = !targetSafe && isInEnemySpawnZone(targetIdx, next.activeSpawns)
+                      val targetInOppHomeDanger = !targetSafe && isInEnemyHomeDanger(targetIdx, state.enemyHomeStartIndices, next.enemies)
+                      val overtookEnemy = didOvertakeEnemyIntoDanger(curIdx, roll, targetSafe, next.enemies)
+
+                      val isOnSharedEnemyStop = curSafe && base.enemies.any { it == curIdx }
+
+                      // GRANDMASTER RULE: OPPONENT-HOME / SHARED-STOP 6-BREAKOUT!                      // On roll == 6, moving off Opponent's Start (e.g. 13 -> 19) or shared Star gives an IMMEDIATE bonus roll (1..6),
+                      // landing at dist 7..12 (or Safe Star) so opponent needs >= 2 lucky rolls to ever kill!
+                      val otherEnemyKillsOnIntermediate = if (targetSafe) 0 else countDistinctEnemyKillRollsIgnoringTile(targetIdx, next.enemies, curIdx)
+                      val isOppHome6Breakout = (roll == 6) && (isOnActiveOppHome || curInSpawn || isOnSharedEnemyStop) &&
+                          (otherEnemyKillsOnIntermediate == 0) &&
+                          isBonusRollBreakoutSafe(targetIdx, next.enemies, next.activeSpawns)
+
+                      // V23 STRICT ZERO-KILL EVEN ON ROLL 6:
+                      // Walking into 1..6 kill danger or leaving a shared enemy stop into their 1..6 range is ALWAYS immediateRisk
+                      // UNLESS it is a valid Capture OR a verified 6-Breakout escape!
+                      val immediateRisk = !canCapture && !isOppHome6Breakout && (
+                          overtookEnemy ||
+                          targetKillRolls1to6 > 0 ||
+                          targetInOppHomeDanger ||
+                          (!curInSpawn && targetInSpawn) ||
+                          (isOnActiveOppHome && !targetSafe) ||
+                          (isOnSharedEnemyStop && !targetSafe)
+                      )
 
                       val tier: Int
                       var tag = "Adv"
                       var exp = "Safe aage badha"
                       var bonus = 0.0
 
-                      if (canCapture && targetKillRolls1to6 == 0 && !targetInSpawn && !targetInOppHomeWithEnemy) {
+                      if (canCapture && targetKillRolls1to6 == 0 && !targetInSpawn && !targetInOppHomeDanger) {
                           tier = 1
                           tag = "Cut"
-                          exp = "Pro Cut! Opponent wapas yard"
-                          val maxEnemyProg = targetEnemies.maxOf { it.estimatedProgress }
-                          bonus += 620.0 + (maxEnemyProg * 4.0)
+                          exp = "GM Cut! Enemy wapas yard"
+                          val maxEProg = maxEnemyProgressAt(base, targetIdx)
+                          bonus += 700.0 + (maxEProg * 4.5)
                       } else if (targetSafe && (curKillRolls > 0 || curInSpawn)) {
                           tier = 1
                           tag = "RunStar"
                           exp = "Khatre se Safe Star par bhaga"
-                          bonus += 540.0 * tokenValue + (curKillRolls * 120.0)
+                          bonus += 600.0 * tokenValue + (curKillRolls * 140.0)
+                      } else if (isOppHome6Breakout) {
+                          // USER'S SIGNATURE PRO MOVE: Roll 6 on opponent's home -> run 6 + bonus roll -> 2-roll safety!
+                          tier = 1
+                          tag = "Break6"
+                          exp = "6 par Opp Home se 2-roll escape!"
+                          bonus += 780.0 + (stepsMoved * 4.0)
                       } else if (canCapture) {
-                          val maxEnemyProg = targetEnemies.maxOf { it.estimatedProgress }
-                          // Pro Trade Analysis: Cutting an advanced enemy (>=20) gives bonus roll to escape!
-                          if (maxEnemyProg >= 20 || maxEnemyProg >= stepsMoved + 6) {
+                          val maxEProg = maxEnemyProgressAt(base, targetIdx)
+                          val canEscapeAfterCut = isBonusRollBreakoutSafe(targetIdx, next.enemies, next.activeSpawns)
+                          if (maxEProg >= 18 || maxEProg >= stepsMoved + 6) {
                               tier = 1
                               tag = "ProCut"
                               exp = "Bada enemy cut (+Bonus Turn)"
-                              bonus += 420.0 + (maxEnemyProg * 3.5)
-                          } else if (stepsMoved >= 30 && targetKillRolls1to6 > 0) {
-                              // Don't sacrifice our near-home piece for a fresh enemy!
+                              bonus += 480.0 + (maxEProg * 3.8)
+                          } else if (stepsMoved >= 26 && targetKillRolls1to6 > 0 && !canEscapeAfterCut) {
                               tier = 4
                               tag = "BadCut"
                               exp = "Risky trade avoid kiya"
-                              bonus -= 180.0
+                              bonus -= 220.0
                           } else {
                               tier = 2
                               tag = "CutRisk"
                               exp = "Enemy cut (+Bonus Turn)"
-                              bonus += 260.0 + (maxEnemyProg - stepsMoved) * 2.5
+                              bonus += 290.0 + (maxEProg - stepsMoved) * 2.5
                           }
-                      } else if (overtookEnemy || targetKillRolls1to6 > 0 || targetInOppHomeWithEnemy || leavingOppStartIntoDanger) {
+                      } else if (immediateRisk) {
+                          // STRICT ZERO-KILL GATE: Tier 5 (-15000) so bot NEVER gives a kill chance while ANY safe move exists!
                           tier = if (BotConfig.preferSafeOverKillRisk) 5 else 4
                           tag = when {
                               overtookEnemy -> "NoPass"
-                              targetInOppHomeWithEnemy || leavingOppStartIntoDanger -> "OppHome"
+                              targetInOppHomeDanger || isOnActiveOppHome || isOnSharedEnemyStop -> "OppHome"
+                              targetInSpawn -> "Trap"
                               else -> "Risk"
                           }
-                          exp = "Kill zone / Opp Home se bacha"
-                          bonus -= (520.0 * targetKillRolls1to6.coerceAtLeast(1) * tokenValue)
-                          if (overtookEnemy) bonus -= (400.0 * tokenValue)
-                          if (targetInOppHomeWithEnemy || leavingOppStartIntoDanger) bonus -= (450.0 * tokenValue)
-                          if (curSafe) bonus -= (340.0 * tokenValue)
-                      } else if (!curInSpawn && targetInSpawn) {
-                          tier = if (BotConfig.preferSafeOverKillRisk) 5 else 4
-                          tag = "Trap"
-                          exp = "Enemy spawn zone avoid"
-                          bonus -= (310.0 * tokenValue)
+                          exp = "Kill chance avoid (Zero-Kill)"
+                          bonus -= (600.0 * targetKillRolls1to6.coerceAtLeast(1) * tokenValue)
+                          if (overtookEnemy) bonus -= (450.0 * tokenValue)
+                          if (targetInOppHomeDanger || isOnActiveOppHome || isOnSharedEnemyStop) bonus -= (520.0 * tokenValue)
+                          if (curSafe) bonus -= (420.0 * tokenValue)
                       } else if (curKillRolls > 0 && targetKillRolls1to6 == 0 && !targetInSpawn) {
                           tier = 1
                           tag = "RunSafe"
-                          exp = "Enemy 1-6 range se bacha"
-                          bonus += 470.0 * tokenValue + (curKillRolls * 110.0)
+                          exp = "Enemy 1-6 kill se bacha"
+                          bonus += 520.0 * tokenValue + (curKillRolls * 130.0)
                       } else if (curInSpawn && !targetInSpawn && targetKillRolls1to6 == 0) {
                           tier = 1
                           tag = "EscHome"
-                          exp = "Enemy ke ghar se nikla"
-                          bonus += 430.0 * tokenValue
+                          exp = "Enemy spawn zone se nikla"
+                          bonus += 480.0 * tokenValue
                       } else if (targetSafe) {
                           tier = 2
                           tag = if (curSafe) "StarHop" else "Star"
-                          exp = if (curSafe) "Star se Star Pro jump" else "Safe Star pakda"
-                          bonus += if (curSafe) (270.0 + stepsMoved * 1.5) else (360.0 + stepsMoved * 1.2)
-                      } else if (isOwnSafeHomeMove && (isCurStacked || targetDistantEnemies7to12 == 0)) {
-                          tier = 2
-                          tag = if (isCurStacked) "Home2" else "HomeOut"
-                          exp = "Apne safe ghar se chalaya"
-                          bonus += if (isCurStacked) 320.0 else 245.0
-                      } else if (!curSafe && targetDistantEnemies7to12 == 0) {
+                          exp = if (curSafe) "Star se Star GM jump" else "Safe Star pakda"
+                          bonus += if (curSafe) (290.0 + stepsMoved * 1.6) else (390.0 + stepsMoved * 1.4)
+                      } else if (!curSafe && targetDistant7to12 == 0) {
+                          // ALWAYS move already-unsafe tokens forward BEFORE breaking any Safe Stop!
                           tier = 2
                           tag = "Clear"
                           exp = "100% khali safe rasta"
-                          bonus += 205.0 + (stepsMoved * (if (isEndgame) 3.2 else 1.8))
-                      } else if (!curSafe && targetDistantEnemies7to12 > 0) {
-                          tier = 3
+                          bonus += 260.0 + (stepsMoved * (if (isEndgame) 3.4 else 2.0))
+                      } else if (!curSafe && targetDistant7to12 > 0) {
+                          // Already-unsafe token with only distant (2-roll) enemy still beats breaking a Safe Stop!
+                          tier = 2
                           tag = "Adv"
-                          exp = "Door enemy, safe chal"
-                          bonus += 95.0 + (stepsMoved * 1.1) - (targetDistantEnemies7to12 * 38.0)
+                          exp = "Unsafe token aage badhaya"
+                          bonus += 130.0 + (stepsMoved * 1.3) - (targetDistant7to12 * 28.0)
                       } else if (curSafe && !targetSafe) {
-                          tier = if (curUnsafeOutCount > 0 && !isCurStacked) 4 else 3
-                          tag = "OutStar"
-                          exp = "Safe stop se aage"
-                          bonus -= if (curUnsafeOutCount > 0 && !isCurStacked) 230.0 else 40.0
+                          // V23 STRICT STOP-PROTECTION (NO SCATTER!):
+                          // NEVER pull a token off a Safe Stop (even our own Home 39!) when an unsafe token can safely move!
+                          if (unsafeTokenHasSafeMove || curUnsafeOutCount > 0) {
+                              tier = 4
+                              tag = "HoldStop"
+                              exp = "Stop bachaya (no scatter)"
+                              bonus -= if (curIdx == BoardVision.PLAYER_START_INDEX) 240.0 else 360.0
+                          } else if (curIdx == BoardVision.PLAYER_START_INDEX) {
+                              // All board tokens are on Safe Stops -> leave our own safe home first!
+                              tier = 3
+                              tag = if (isCurStacked) "Home2" else "HomeOut"
+                              exp = "Apne safe ghar se chalaya"
+                              bonus += if (isCurStacked) 280.0 else 210.0
+                          } else {
+                              tier = 3
+                              tag = "OutStar"
+                              exp = "Safe stop se safe aage"
+                              bonus += 60.0 + (stepsMoved * 1.1)
+                          }
                       } else {
                           tier = 3
                           tag = "Adv"
                       }
 
-                      // Pro Stalking / Hunting Bonus: shadow high-progress unsafe enemies from 1..6 behind!
-                      if (targetKillRolls1to6 == 0 && !targetInSpawn && !targetInOppHomeWithEnemy) {
-                          val huntVal = evaluateHuntPreyAhead(targetIdx, nextEnemies)
+                      // Pro Leader-Stalking Bonus: shadow high-progress unsafe enemies from 1..6 behind!
+                      if (!immediateRisk && targetKillRolls1to6 == 0 && !targetInSpawn && !targetInOppHomeDanger) {
+                          val huntVal = evaluateHuntPreyAhead(targetIdx, next)
                           if (huntVal > 0.0) {
-                              bonus += if (targetSafe) (huntVal * 1.35) else huntVal
+                              bonus += if (targetSafe) (huntVal * 1.4) else huntVal
                               if (tag == "Clear" || tag == "Adv") {
                                   tag = "Hunt"
-                                  exp = "Leader enemy ke pichhe shikar"
+                                  exp = "Enemy leader ke pichhe shikar"
                               }
                           }
                       }
 
-                      val ev = evaluateBoardWith2Ply(nextSim, bonusTurn = bonusTurn, isEndgame = isEndgame)
-                      val finalScore = tierBase(tier) + ev + bonus
-
                       val (tx, ty) = BoardVision.trackCellCenter(b, curIdx)
-                      decisions.add(MoveDecision(tx, ty, tier, finalScore, tag, exp))
+                      candidates.add(
+                          CandidateEval(
+                              x = tx, y = ty, nextState = next, bonusTurn = bonusTurn,
+                              tier = tier, immediateRisk = immediateRisk,
+                              tacticalBonus = bonus, tag = tag, explanation = exp
+                          )
+                      )
                   }
 
-                  return decisions.sortedByDescending { it.evScore }
+                  if (candidates.isEmpty()) return emptyList()
+
+                  // Enforce ABSOLUTE ZERO-KILL: if ANY non-risk candidate exists, lock all risky ones at -15,000!
+                  val anyZeroRiskExists = candidates.any { !it.immediateRisk }
+
+                  // =========================================================================
+                  // DEEP 3-TO-4-PLY EXPECTIMINIMAX TREE EVALUATION FOR EVERY CANDIDATE MOVE
+                  // =========================================================================
+                  val results = ArrayList<MoveDecision>(candidates.size)
+                  for (cand in candidates) {
+                      val deepEV = if (cand.bonusTurn) {
+                          // Bonus turn (6 / Capture / Finish): Ply 2 = Our Bonus Roll (1..6) -> Ply 3 = Enemy (1..6) -> 4th-Ply Horizon!
+                          expectOurTurn(cand.nextState, remainingPlies = 2, allowBonusChain = false)
+                      } else {
+                          // Normal turn: Ply 2 = Enemy Optimal (1..6) -> Ply 3 = Our Best Counter (1..6) -> 4th-Ply Horizon!
+                          expectEnemyTurn(cand.nextState, remainingPlies = 2)
+                      }
+
+                      val tierScore = when {
+                          cand.immediateRisk && anyZeroRiskExists && BotConfig.preferSafeOverKillRisk -> -15000.0
+                          else -> tierBase(cand.tier)
+                      }
+
+                      val finalScore = tierScore + cand.tacticalBonus + deepEV
+                      results.add(
+                          MoveDecision(
+                              x = cand.x,
+                              y = cand.y,
+                              tier = cand.tier,
+                              evScore = finalScore,
+                              tag = cand.tag,
+                              explanation = cand.explanation
+                          )
+                      )
+                  }
+
+                  return results.sortedByDescending { it.evScore }
+              }
+
+              // Chance Node: Our Dice Roll (1..6) -> MAX over our legal moves
+              private fun expectOurTurn(s: FastState, remainingPlies: Int, allowBonusChain: Boolean): Double {
+                  if (remainingPlies <= 0 || s.finished >= 4) return evaluateHorizon4thPly(s)
+                  var sum = 0.0
+                  for (r in 1..6) {
+                      sum += bestMyMoveValue(s, r, remainingPlies, allowBonusChain)
+                  }
+                  return sum / 6.0
+              }
+
+              private fun bestMyMoveValue(s: FastState, roll: Int, remainingPlies: Int, allowBonusChain: Boolean): Double {
+                  var best = Double.NEGATIVE_INFINITY
+                  var moved = false
+
+                  // 1. Yard Open on 6
+                  if (s.yard > 0 && roll == 6) {
+                      moved = true
+                      val ns = applyMyYardOpen(s)
+                      val v = if (allowBonusChain && remainingPlies > 1) {
+                          expectOurTurn(ns, remainingPlies - 1, false)
+                      } else {
+                          expectEnemyTurn(ns, remainingPlies - 1)
+                      }
+                      if (v > best) best = v
+                  }
+
+                  // 2. Home Stretch moves
+                  for (i in s.myHome.indices) {
+                      val hIdx = s.myHome[i]
+                      if (hIdx + roll > 5) continue
+                      moved = true
+                      val ns = applyMyHomeMove(s, i, roll)
+                      val isFin = (hIdx + roll == 5)
+                      val v = if (isFin && allowBonusChain && remainingPlies > 1) {
+                          expectOurTurn(ns, remainingPlies - 1, false)
+                      } else {
+                          expectEnemyTurn(ns, remainingPlies - 1)
+                      }
+                      if (v > best) best = v
+                  }
+
+                  // 3. Track moves (deduplicated by square index for speed!)
+                  for (i in s.myTrack.indices) {
+                      val cur = s.myTrack[i]
+                      var dup = false
+                      for (k in 0 until i) {
+                          if (s.myTrack[k] == cur) { dup = true; break }
+                      }
+                      if (dup) continue
+
+                      val prog = (cur - BoardVision.PLAYER_START_INDEX + 52) % 52
+                      if (prog + roll > 56) continue
+                      moved = true
+                      val ns = applyMyTrackMove(s, i, roll)
+                      val gotBonus = (roll == 6) || (ns.enemies.size < s.enemies.size) || (ns.finished > s.finished)
+                      val v = if (gotBonus && allowBonusChain && remainingPlies > 1) {
+                          expectOurTurn(ns, remainingPlies - 1, false)
+                      } else {
+                          expectEnemyTurn(ns, remainingPlies - 1)
+                      }
+                      if (v > best) best = v
+                  }
+
+                  return if (moved) best else expectEnemyTurn(s, remainingPlies - 1)
+              }
+
+              // Chance Node: Enemy Dice Roll (1..6) -> MIN over enemy's strongest moves (Enemy plays optimally!)
+              private fun expectEnemyTurn(s: FastState, remainingPlies: Int): Double {
+                  if (remainingPlies <= 0) return evaluateHorizon4thPly(s)
+                  var sum = 0.0
+                  for (eRoll in 1..6) {
+                      sum += worstEnemyMoveValue(s, eRoll, remainingPlies)
+                  }
+                  return sum / 6.0
+              }
+
+              private fun worstEnemyMoveValue(s: FastState, eRoll: Int, remainingPlies: Int): Double {
+                  var worst = Double.POSITIVE_INFINITY
+                  var moved = false
+
+                  // Enemy opening from yard on 6 onto active spawn square!
+                  if (eRoll == 6 && s.activeSpawns.isNotEmpty()) {
+                      val spawnIdx = s.activeSpawns[0]
+                      moved = true
+                      val ns = applyEnemySpawn(s, spawnIdx)
+                      val v = if (remainingPlies > 1) {
+                          expectOurTurn(ns, remainingPlies - 1, false)
+                      } else {
+                          evaluateHorizon4thPly(ns)
+                      }
+                      if (v < worst) worst = v
+                  }
+
+                  // Enemy moving existing track pieces
+                  for (i in s.enemies.indices) {
+                      val ePos = s.enemies[i]
+                      val eStart = s.enemyStarts[i]
+                      val eProg = (ePos - eStart + 52) % 52
+                      if (eProg + eRoll > 56) continue
+                      moved = true
+                      val ns = applyEnemyMove(s, i, eRoll)
+                      val v = if (remainingPlies > 1) {
+                          expectOurTurn(ns, remainingPlies - 1, false)
+                      } else {
+                          evaluateHorizon4thPly(ns)
+                      }
+                      if (v < worst) worst = v
+                  }
+
+                  return if (moved) worst else {
+                      if (remainingPlies > 1) expectOurTurn(s, remainingPlies - 1, false) else evaluateHorizon4thPly(s)
+                  }
+              }
+
+              // =========================================================================
+              // 4TH-PLY DEEP TACTICAL HORIZON EVALUATOR (Leaf Node of Expectiminimax)
+              // =========================================================================
+              private fun evaluateHorizon4thPly(s: FastState): Double {
+                  val isEndgame = (s.myHome.size + s.finished) >= 2
+                  var ev = 0.0
+
+                  // 1. Progress & Win Tempo
+                  ev += s.finished * 680.0
+                  for (h in s.myHome) ev += 360.0 + (h * 38.0)
+
+                  for (idx in s.myTrack) {
+                      val steps = (idx - BoardVision.PLAYER_START_INDEX + 52) % 52
+                      ev += steps * (if (isEndgame) 8.5 else 5.2)
+                      if (BoardVision.safeIndices.contains(idx)) {
+                          ev += 115.0
+                      } else {
+                          // Immediate 1-roll kill danger (1..6 behind)
+                          val kills1to6 = countDistinctEnemyKillRolls(idx, s.enemies)
+                          if (kills1to6 > 0) {
+                              val lossCost = (steps + 22.0) * 32.0
+                              ev -= lossCost * (kills1to6 / 6.0)
+                          }
+                          // 2-roll kill danger (7..12 behind — opponent needs 2 rolls, much smaller risk ~1/18!)
+                          val behind7to12 = countEnemiesBehind(idx, s.enemies, 7, 12)
+                          if (behind7to12 > 0) {
+                              ev -= (steps + 14.0) * 2.2 * behind7to12
+                          }
+                          // Spawn trap danger (1..6 ahead of enemy yard with locked tokens)
+                          if (isInEnemySpawnZone(idx, s.activeSpawns)) {
+                              ev -= (steps + 16.0) * 5.2
+                          }
+                      }
+
+                      // 4th-Ply Forward Opportunity: next-roll Home entry, Safe Star, or Capture!
+                      var oppVal = 0.0
+                      for (nr in 1..6) {
+                          if (steps + nr in 51..56) {
+                              oppVal += 105.0 / 6.0
+                          } else if (steps + nr <= 50) {
+                              val fut = (idx + nr) % 52
+                              if (BoardVision.safeIndices.contains(fut)) {
+                                  oppVal += 62.0 / 6.0
+                              } else if (s.enemies.any { it == fut }) {
+                                  oppVal += 92.0 / 6.0
+                              }
+                          }
+                      }
+                      ev += oppVal
+                  }
+
+                  // Open piece flexibility
+                  val openPieces = s.myTrack.size + s.myHome.size + s.finished
+                  ev += openPieces * 36.0
+
+                  // Penalize opponent progress & piece count (so cutting enemies is massively rewarded!)
+                  for (i in s.enemies.indices) {
+                      val eProg = (s.enemies[i] - s.enemyStarts[i] + 52) % 52
+                      ev -= (55.0 + eProg * 3.8)
+                  }
+
+                  return ev
+              }
+
+              // Checks if from intermediate square `midIdx` (reached on a 6), at least 5/6 bonus rolls (1..6)
+              // land on a Safe Star, Home Lane, or a tile with ZERO 1-roll enemy kill threat!
+              private fun isBonusRollBreakoutSafe(midIdx: Int, enemies: IntArray, activeSpawns: IntArray): Boolean {
+                  val midSteps = (midIdx - BoardVision.PLAYER_START_INDEX + 52) % 52
+                  var safeBonusRolls = 0
+                  for (bRoll in 1..6) {
+                      if (midSteps + bRoll in 51..56) {
+                          safeBonusRolls++
+                          continue
+                      }
+                      val landIdx = (midIdx + bRoll) % 52
+                      if (BoardVision.safeIndices.contains(landIdx)) {
+                          safeBonusRolls++
+                          continue
+                      }
+                      val kills = countDistinctEnemyKillRolls(landIdx, enemies)
+                      val inSpawn = isInEnemySpawnZone(landIdx, activeSpawns)
+                      if (kills == 0 && !inSpawn) safeBonusRolls++
+                  }
+                  return safeBonusRolls >= 5
+              }
+
+              private fun applyMyYardOpen(s: FastState): FastState {
+                  val nt = IntArray(s.myTrack.size + 1)
+                  System.arraycopy(s.myTrack, 0, nt, 0, s.myTrack.size)
+                  nt[s.myTrack.size] = BoardVision.PLAYER_START_INDEX
+                  return s.copy(myTrack = nt, yard = (s.yard - 1).coerceAtLeast(0))
+              }
+
+              private fun applyMyHomeMove(s: FastState, homePos: Int, roll: Int): FastState {
+                  val hIdx = s.myHome[homePos]
+                  if (hIdx + roll == 5) {
+                      val nh = IntArray(s.myHome.size - 1)
+                      var k = 0
+                      for (i in s.myHome.indices) if (i != homePos) nh[k++] = s.myHome[i]
+                      return s.copy(myHome = nh, finished = s.finished + 1)
+                  } else {
+                      val nh = s.myHome.copyOf()
+                      nh[homePos] = hIdx + roll
+                      return s.copy(myHome = nh)
+                  }
+              }
+
+              private fun applyMyTrackMove(s: FastState, trackPos: Int, roll: Int): FastState {
+                  val cur = s.myTrack[trackPos]
+                  val prog = (cur - BoardVision.PLAYER_START_INDEX + 52) % 52
+                  if (prog + roll > 50) {
+                      val hStep = (prog + roll) - 51
+                      val nt = IntArray(s.myTrack.size - 1)
+                      var k = 0
+                      for (i in s.myTrack.indices) if (i != trackPos) nt[k++] = s.myTrack[i]
+                      return if (hStep == 5) {
+                          s.copy(myTrack = nt, finished = s.finished + 1)
+                      } else {
+                          val nh = IntArray(s.myHome.size + 1)
+                          System.arraycopy(s.myHome, 0, nh, 0, s.myHome.size)
+                          nh[s.myHome.size] = hStep
+                          s.copy(myTrack = nt, myHome = nh)
+                      }
+                  }
+
+                  val dest = (cur + roll) % 52
+                  val nt = s.myTrack.copyOf()
+                  nt[trackPos] = dest
+
+                  if (!BoardVision.safeIndices.contains(dest) && s.enemies.any { it == dest }) {
+                      var keepCnt = 0
+                      for (e in s.enemies) if (e != dest) keepCnt++
+                      val ne = IntArray(keepCnt)
+                      val ns = IntArray(keepCnt)
+                      var k = 0
+                      for (i in s.enemies.indices) {
+                          if (s.enemies[i] != dest) {
+                              ne[k] = s.enemies[i]
+                              ns[k] = s.enemyStarts[i]
+                              k++
+                          }
+                      }
+                      return s.copy(myTrack = nt, enemies = ne, enemyStarts = ns)
+                  }
+                  return s.copy(myTrack = nt)
+              }
+
+              private fun applyEnemySpawn(s: FastState, spawnIdx: Int): FastState {
+                  val ne = IntArray(s.enemies.size + 1)
+                  val ns = IntArray(s.enemyStarts.size + 1)
+                  System.arraycopy(s.enemies, 0, ne, 0, s.enemies.size)
+                  System.arraycopy(s.enemyStarts, 0, ns, 0, s.enemyStarts.size)
+                  ne[s.enemies.size] = spawnIdx
+                  ns[s.enemyStarts.size] = spawnIdx
+                  return s.copy(enemies = ne, enemyStarts = ns)
+              }
+
+              private fun applyEnemyMove(s: FastState, ePosIdx: Int, eRoll: Int): FastState {
+                  val cur = s.enemies[ePosIdx]
+                  val eStart = s.enemyStarts[ePosIdx]
+                  val prog = (cur - eStart + 52) % 52
+                  if (prog + eRoll > 50) {
+                      // Enemy entered their own safe home lane -> remove from active track threat
+                      val ne = IntArray(s.enemies.size - 1)
+                      val ns = IntArray(s.enemyStarts.size - 1)
+                      var k = 0
+                      for (i in s.enemies.indices) {
+                          if (i != ePosIdx) {
+                              ne[k] = s.enemies[i]
+                              ns[k] = s.enemyStarts[i]
+                              k++
+                          }
+                      }
+                      return s.copy(enemies = ne, enemyStarts = ns)
+                  }
+
+                  val dest = (cur + eRoll) % 52
+                  val ne = s.enemies.copyOf()
+                  ne[ePosIdx] = dest
+
+                  // Check if enemy captures our non-safe piece!
+                  if (!BoardVision.safeIndices.contains(dest) && s.myTrack.any { it == dest }) {
+                      var keepCnt = 0
+                      for (m in s.myTrack) if (m != dest) keepCnt++
+                      val killedCnt = s.myTrack.size - keepCnt
+                      val nt = IntArray(keepCnt)
+                      var k = 0
+                      for (m in s.myTrack) if (m != dest) nt[k++] = m
+                      return s.copy(myTrack = nt, yard = (s.yard + killedCnt).coerceAtMost(4), enemies = ne)
+                  }
+                  return s.copy(enemies = ne)
+              }
+
+              private fun maxEnemyProgressAt(s: FastState, tileIdx: Int): Int {
+                  var best = 0
+                  for (i in s.enemies.indices) {
+                      if (s.enemies[i] == tileIdx) {
+                          val p = (tileIdx - s.enemyStarts[i] + 52) % 52
+                          if (p > best) best = p
+                      }
+                  }
+                  return best
               }
 
               private fun tierBase(tier: Int): Double = when (tier) {
-                  1 -> 5500.0
-                  2 -> 3600.0
+                  1 -> 6000.0
+                  2 -> 3800.0
                   3 -> 2000.0
                   4 -> 500.0
-                  else -> -4500.0
+                  else -> -5000.0
               }
 
-              private fun isInEnemyHomeDanger(tileIdx: Int, enemyStarts: Set<Int>, enemies: List<EnemyPiece>): Boolean {
+              private fun isInEnemyHomeDanger(tileIdx: Int, enemyStarts: Set<Int>, enemies: IntArray): Boolean {
                   for (eStart in enemyStarts) {
                       val distAhead = (tileIdx - eStart + 52) % 52
-                      if (distAhead in 1..6 && enemies.any { it.trackIdx == eStart }) return true
+                      if (distAhead in 1..6 && enemies.any { it == eStart }) return true
                   }
                   return false
               }
 
-              private fun countDistinctEnemyKillRolls(tileIdx: Int, enemies: List<EnemyPiece>): Int {
-                  val killRolls = mutableSetOf<Int>()
-                  for (e in enemies) {
-                      val dist = (tileIdx - e.trackIdx + 52) % 52
-                      if (dist in 1..6) killRolls.add(dist)
+              private fun countDistinctEnemyKillRolls(tileIdx: Int, enemies: IntArray): Int {
+                  var mask = 0
+                  for (ePos in enemies) {
+                      val dist = (tileIdx - ePos + 52) % 52
+                      if (dist in 1..6) mask = mask or (1 shl dist)
                   }
-                  return killRolls.size
+                  return Integer.bitCount(mask)
               }
 
-              private fun evaluateHuntPreyAhead(tileIdx: Int, enemies: List<EnemyPiece>): Double {
+              private fun countDistinctEnemyKillRollsIgnoringTile(tileIdx: Int, enemies: IntArray, ignoreTile: Int): Int {
+                  var mask = 0
+                  for (ePos in enemies) {
+                      if (ePos == ignoreTile) continue
+                      val dist = (tileIdx - ePos + 52) % 52
+                      if (dist in 1..6) mask = mask or (1 shl dist)
+                  }
+                  return Integer.bitCount(mask)
+              }
+
+              private fun evaluateHuntPreyAhead(tileIdx: Int, s: FastState): Double {
                   var score = 0.0
-                  for (e in enemies) {
-                      if (BoardVision.safeIndices.contains(e.trackIdx)) continue
-                      val dist = (e.trackIdx - tileIdx + 52) % 52
+                  for (i in s.enemies.indices) {
+                      val ePos = s.enemies[i]
+                      if (BoardVision.safeIndices.contains(ePos)) continue
+                      val dist = (ePos - tileIdx + 52) % 52
                       if (dist in 1..6) {
-                          score += 75.0 + (e.estimatedProgress * 2.2)
+                          val eProg = (ePos - s.enemyStarts[i] + 52) % 52
+                          score += 85.0 + (eProg * 2.5)
                       }
                   }
                   return score
               }
 
-              private fun evaluateBoardWith2Ply(sim: SimState, bonusTurn: Boolean, isEndgame: Boolean): Double {
-                  var totalEV = 0.0
-
-                  totalEV += sim.finishedCount * 520.0
-                  for (hIdx in sim.myHome) totalEV += 310.0 + (hIdx * 32.0)
-
-                  for (idx in sim.myTrack) {
-                      val steps = (idx - BoardVision.PLAYER_START_INDEX + 52) % 52
-                      totalEV += steps * (if (isEndgame) 7.0 else 4.4)
-                      if (BoardVision.safeIndices.contains(idx)) totalEV += 105.0
-                  }
-
-                  val threatWeight = if (bonusTurn) 0.35 else 1.0
-                  var expectedEnemyDamage = 0.0
-
-                  for (enemyRoll in 1..6) {
-                      var worstDamageThisRoll = 0.0
-                      for (enemy in sim.enemies) {
-                          val landedIdx = (enemy.trackIdx + enemyRoll) % 52
-                          if (BoardVision.safeIndices.contains(landedIdx)) continue
-                          for (myIdx in sim.myTrack) {
-                              if (myIdx == landedIdx) {
-                                  val mySteps = (myIdx - BoardVision.PLAYER_START_INDEX + 52) % 52
-                                  val damage = (mySteps + 20.0) * 28.0
-                                  if (damage > worstDamageThisRoll) worstDamageThisRoll = damage
-                              }
-                          }
-                      }
-                      expectedEnemyDamage += worstDamageThisRoll / 6.0
-                  }
-                  totalEV -= (expectedEnemyDamage * threatWeight)
-
-                  for (idx in sim.myTrack) {
-                      if (!BoardVision.safeIndices.contains(idx) && isInEnemySpawnZone(idx, sim.activeEnemySpawns)) {
-                          val mySteps = (idx - BoardVision.PLAYER_START_INDEX + 52) % 52
-                          totalEV -= (mySteps + 15.0) * 4.5 * threatWeight
-                      }
-                  }
-
-                  // Forward 1-ply opportunity value (reachable Home Lane, Safe Stars, Captures on next turn)
-                  for (idx in sim.myTrack) {
-                      val steps = (idx - BoardVision.PLAYER_START_INDEX + 52) % 52
-                      var utility = 0.0
-                      for (nextRoll in 1..6) {
-                          if (steps + nextRoll in 51..56) {
-                              utility += 95.0 / 6.0
-                          } else if (steps + nextRoll <= 50) {
-                              val futureIdx = (idx + nextRoll) % 52
-                              if (BoardVision.safeIndices.contains(futureIdx)) {
-                                  utility += 60.0 / 6.0
-                              } else if (sim.enemies.any { it.trackIdx == futureIdx }) {
-                                  utility += 88.0 / 6.0
-                              }
-                          }
-                      }
-                      totalEV += utility
-                  }
-
-                  val openCount = sim.myTrack.size + sim.myHome.size + sim.finishedCount
-                  totalEV += openCount * 32.0
-                  for (e in sim.enemies) totalEV -= e.estimatedProgress * 1.6
-                  return totalEV
-              }
-
-              private fun isInEnemySpawnZone(tileIdx: Int, activeEnemySpawns: Set<Int>): Boolean {
-                  for (spawnIdx in activeEnemySpawns) {
+              private fun isInEnemySpawnZone(tileIdx: Int, activeSpawns: IntArray): Boolean {
+                  for (spawnIdx in activeSpawns) {
                       val distAhead = (tileIdx - spawnIdx + 52) % 52
                       if (distAhead in 1..6) return true
                   }
@@ -2027,11 +2562,11 @@ jobs:
                   curIdx: Int,
                   roll: Int,
                   targetSafe: Boolean,
-                  enemies: List<EnemyPiece>
+                  enemies: IntArray
               ): Boolean {
                   if (targetSafe) return false
-                  for (e in enemies) {
-                      val enemyDistAhead = (e.trackIdx - curIdx + 52) % 52
+                  for (ePos in enemies) {
+                      val enemyDistAhead = (ePos - curIdx + 52) % 52
                       if (enemyDistAhead in 1 until roll) {
                           val landedAheadOfEnemy = roll - enemyDistAhead
                           if (landedAheadOfEnemy in 1..6) return true
@@ -2040,10 +2575,10 @@ jobs:
                   return false
               }
 
-              private fun countEnemiesBehind(tileIdx: Int, enemies: List<EnemyPiece>, minDist: Int, maxDist: Int): Int {
+              private fun countEnemiesBehind(tileIdx: Int, enemies: IntArray, minDist: Int, maxDist: Int): Int {
                   var count = 0
-                  for (e in enemies) {
-                      val dist = (tileIdx - e.trackIdx + 52) % 52
+                  for (ePos in enemies) {
+                      val dist = (tileIdx - ePos + 52) % 52
                       if (dist in minDist..maxDist) count++
                   }
                   return count
@@ -2120,16 +2655,22 @@ jobs:
               // Gameplay State
               private var waitingForMoveAfterRoll = false
               private var rollSentAtMs = 0L
+              private var lastMoveCompletedAtMs = 0L
+              private var lastMovedRoll = 0
               private var zeroRollStreak = 0
               private var moveAttemptIndex = 0
               private var lastTokenSignature = ""
               private var prevPulseBitmap: Bitmap? = null
+              // Bonus-Turn Shared-Stop Enemy Memory: remembers enemies on Safe Stops right before our move
+              // so during an immediate bonus turn (before opponent moves) they are NEVER missed if overlapped!
+              private var preMoveEnemySafeStops: List<EnemyPiece> = emptyList()
+              private var isConsecutiveBonusTurn = false
               private var idleTicks = 0
               private var unknownScreenTicks = 0
               private var lastResultHandledAt = 0L
               private var nullFrames = 0
               private var statusLabel = "OFF"
-              private var thoughtText = "Pro Mind v21 Ready"
+              private var thoughtText = "Grandmaster v23 Ready"
 
               // Setup State
               private var minusTapsOnSetup = 0
@@ -2221,11 +2762,11 @@ jobs:
                   val channelId = "ludo_bot_channel"
                   val nm = getSystemService(NotificationManager::class.java)
                   if (nm.getNotificationChannel(channelId) == null) {
-                      val ch = NotificationChannel(channelId, "Ludo Pro Mind v21", NotificationManager.IMPORTANCE_LOW)
+                      val ch = NotificationChannel(channelId, "Ludo Grandmaster v23", NotificationManager.IMPORTANCE_LOW)
                       nm.createNotificationChannel(ch)
                   }
                   val notif = Notification.Builder(this, channelId)
-                      .setContentTitle("Ludo Pro Mind v21")
+                      .setContentTitle("Ludo Grandmaster v23")
                       .setContentText("Pro Mind AI + 3-Home Exit Lock + Bulletproof OCR")
                       .setSmallIcon(R.drawable.ic_bot)
                       .build()
@@ -2323,7 +2864,7 @@ jobs:
                   topRow.addView(closeBtn)
 
                   val thought = TextView(this).apply {
-                      text = "Pro Mind v21 Ready"
+                      text = "Grandmaster v23 Ready"
                       textSize = 10f
                       setTextColor(Color.parseColor("#A5D6A7"))
                       setPadding(4, 2, 4, 0)
@@ -2447,15 +2988,14 @@ jobs:
                       resetMatchTimer()
                       clearPulseBitmap()
                       statusLabel = "PRO"
-                      thoughtText = "Pro Mind v21 Active!"
+                      thoughtText = "4-Ply Grandmaster Active!"
                   } else {
                       BotConfig.isRunning = false
                       resetMatchTimer()
                       statusLabel = "OFF"
                       thoughtText = "Paused"
                   }
-                  updateButtonUI()
-              }
+                  updateButtonUI()              }
 
               private fun currentSlotNumber(): Int = BotConfig.batchStartSlot + BotConfig.batchCurrentOffset
 
@@ -2760,6 +3300,8 @@ jobs:
                           }
 
                           if (BoardVision.isMyDiceTurn(bmp, diceX, diceY)) {
+                              // If this roll happens shortly after our own move without OPP turn in between, it's a BONUS TURN!
+                              isConsecutiveBonusTurn = (now - lastMoveCompletedAtMs) < 4500L && preMoveEnemySafeStops.isNotEmpty()
                               statusLabel = "$cTag·ROLL"
                               thoughtText = if (matchProtectedBy3Home) "3 Home! Jeetne ke liye roll" else "Meri baari -> Dice roll"
                               updateButtonUI()
@@ -2776,8 +3318,10 @@ jobs:
 
                           val liveRoll = BoardVision.readDiceRollRobust(bmp, diceX, diceY)
                           val elapsedSinceRoll = now - rollSentAtMs
+                          val animCooldownMs = if (lastMovedRoll >= 5) 1450L else 1050L
 
-                          if (liveRoll in 1..6 && !waitingForMoveAfterRoll) {
+                          // Only auto-recover live dice if hop animation cooldown has finished!
+                          if (liveRoll in 1..6 && !waitingForMoveAfterRoll && (now - lastMoveCompletedAtMs) >= animCooldownMs) {
                               waitingForMoveAfterRoll = true
                               rollSentAtMs = now - 900L
                               moveAttemptIndex = 0
@@ -2801,17 +3345,36 @@ jobs:
                               }
                               zeroRollStreak = 0
 
-                              val state = BoardVision.parseBoardState(bmp, bounds, detectedColor)
+                              val rawState = BoardVision.parseBoardState(bmp, bounds, detectedColor)
+                              // Merge Bonus-Turn Shared-Stop Enemy Memory (opponent couldn't have moved during our bonus turn!)
+                              val state = if (isConsecutiveBonusTurn && preMoveEnemySafeStops.isNotEmpty()) {
+                                  val mergedEnemies = rawState.enemyTokens.toMutableList()
+                                  for (memE in preMoveEnemySafeStops) {
+                                      if (rawState.myTrackTokens.contains(memE.trackIdx) && mergedEnemies.none { it.trackIdx == memE.trackIdx }) {
+                                          mergedEnemies.add(memE)
+                                      }
+                                  }
+                                  rawState.copy(enemyTokens = mergedEnemies)
+                              } else {
+                                  rawState
+                              }
+                              // Snapshot enemies currently sitting on Safe Stops BEFORE we move
+                              if (moveAttemptIndex == 0) {
+                                  preMoveEnemySafeStops = state.enemyTokens.filter { BoardVision.safeIndices.contains(it.trackIdx) }
+                              }
                               updateThreeHomeProtection(state)
                               val curSignature = "${state.myTrackTokens}|${state.myStackedCells}|${state.myHomeTokens}|${state.myYardCoords.size}"
 
                               if (moveAttemptIndex > 0 && curSignature != lastTokenSignature) {
                                   waitingForMoveAfterRoll = false
+                                  lastMoveCompletedAtMs = now
                                   clearPulseBitmap()
                                   statusLabel = "$cTag·OK"
                                   thoughtText = "Token chal gaya!"
                                   updateButtonUI()
-                                  return nextHumanDelayMs(justRolled = false, madeMove = false)
+                                  // Wait full hop animation so bot NEVER double-reads old dice mid-hop!
+                                  val hopWait = if (lastMovedRoll >= 5) 1150L else 820L
+                                  return hopWait
                               }
 
                               if (moveAttemptIndex == 0 && liveRoll in 1..6) {
@@ -2819,6 +3382,7 @@ jobs:
                                   if (ranked.isNotEmpty()) {
                                       val pick = ranked[0]
                                       lastTokenSignature = curSignature
+                                      lastMovedRoll = liveRoll
                                       moveAttemptIndex++
                                       statusLabel = "$cTag·$liveRoll·${pick.tag}"
                                       thoughtText = pick.explanation
@@ -2869,6 +3433,8 @@ jobs:
                           }
 
                           waitingForMoveAfterRoll = false
+                          isConsecutiveBonusTurn = false
+                          preMoveEnemySafeStops = emptyList()
                           clearPulseBitmap()
                           idleTicks++
                           statusLabel = "$cTag·OPP"
@@ -3127,7 +3693,7 @@ jobs:
                           putExtra("data", result.data)
                       }
                       startForegroundService(intent)
-                      Toast.makeText(this, "Ludo Pro Mind v21 Ready! Home Screen ya Game me ▶ tap karo.", Toast.LENGTH_LONG).show()
+                      Toast.makeText(this, "Ludo Grandmaster v23 Ready! Home Screen ya Game me ▶ tap karo.", Toast.LENGTH_LONG).show()
                       moveTaskToBack(true)
                   } else {
                       Toast.makeText(this, "Screen capture me 'Entire Screen' allow karo.", Toast.LENGTH_SHORT).show()
@@ -3168,14 +3734,14 @@ jobs:
                   }
 
                   root.addView(TextView(this).apply {
-                      text = "Ludo Pro Mind v21 (Advanced)"
+                      text = "Ludo Grandmaster v23 (Advanced)"
                       setTextColor(Color.parseColor("#00E676"))
                       textSize = 21f
                       setPadding(0, 0, 0, 4)
                   })
 
                   root.addView(TextView(this).apply {
-                      text = "Bulletproof Lobby & 500 Setup • 3-Home Exit Lock • Pro AI Engine"
+                      text = "Strict No-Scatter Stop Lock • Shared-Stop Enemy Memory • 4-Ply Zero-Kill GM"
                       setTextColor(Color.parseColor("#80CBC4"))
                       textSize = 12f
                       setPadding(0, 0, 0, 14)
@@ -3315,14 +3881,14 @@ jobs:
                   })
 
                   root.addView(Button(this).apply {
-                      text = "2. Enable Accessibility Service (Ludo Pro Mind v21)"
+                      text = "2. Enable Accessibility Service (Ludo Grandmaster v23)"
                       setOnClickListener {
                           startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                       }
                   })
 
                   root.addView(Button(this).apply {
-                      text = "3. START PRO MIND v21 BOT"
+                      text = "3. START GRANDMASTER v23 BOT"
                       setBackgroundColor(Color.parseColor("#00C853"))
                       setTextColor(Color.BLACK)
                       setPadding(0, 26, 0, 26)
@@ -3372,6 +3938,6 @@ jobs:
       - name: Upload Ready APK
         uses: actions/upload-artifact@v4
         with:
-          name: Ludo-Pro-Mind-v21-APK
+          name: Ludo-Grandmaster-v23-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
