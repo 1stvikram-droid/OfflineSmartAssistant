@@ -997,7 +997,8 @@ jobs:
                   val hsv = FloatArray(3)
                   Color.colorToHSV(pixel, hsv)
                   val h = hsv[0]
-                  val s = hsv[1]                  val v = hsv[2]
+                  val s = hsv[1]
+                  val v = hsv[2]
                   if (s < 0.27f || v < 0.23f) return COLOR_NONE
                   return when {
                       h <= 20f || h >= 336f -> COLOR_RED
